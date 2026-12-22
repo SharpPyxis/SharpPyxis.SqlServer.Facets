@@ -4,6 +4,33 @@ All notable changes to this project are documented in this file. The format foll
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+Several instances started with the same configuration, as some MCP clients do, no longer stop one
+another when they give their files as links.
+
+### Fixed
+
+- A port already taken kept the server from starting, and the agent lost every tool, `query` included.
+  The server now starts. The instance that holds the port gives the files of the others, and another
+  takes over within ten seconds when it stops. This takes the same `FACETS_LISTEN_URL` and
+  `FACETS_PUBLIC_URL` in each. When something else holds the port, `query_to_file` is refused without
+  running the query, and the other tools answer.
+- An export could fail when the files of an old one were deleted at the same moment.
+
+### Changed
+
+- `server_info` says whether exports are files or links, whether the links are answered, and whether this
+  instance or another one answers for them.
+- Links can be used on a workstation, without a gateway, with the same address in both variables.
+  `server_info` then gives the paths and the `configure` commands, which it keeps to itself behind a
+  gateway.
+
+### Upgrading from 0.4.0
+
+Stop every instance, then replace the executable: an instance of 0.4.0 that still holds the port makes the
+new ones refuse exports. The dictionary stays as it is.
+
 ## [0.4.0] - 2026-12-22
 
 Behind an MCP gateway, `query_to_file` gives a link to download the file, and the export goes on when

@@ -37,8 +37,8 @@ server opens no network port; its only connection is the one it makes to the SQL
 the login you declared. Nothing is installed on the instance but the two schemas and the login.
 
 The MCP server can also run behind an MCP gateway, on a machine its users do not work on. It can then
-[give its files as links](#files-given-as-links). It opens a port for that, which only that machine can
-reach.
+[give its files as links](#files-given-as-links), as it can on your workstation. It opens a port for
+that, which only the machine it runs on can reach.
 
 ## What guarantees what the agent reads
 
@@ -136,7 +136,7 @@ Fifteen tools, or fourteen when files are given as links. Every result names the
 | Tool | What it does |
 | --- | --- |
 | `use_connection` | Lists the declared connections, or selects one. For a connection that names a server only, offers the databases the login can open, without those of the system. |
-| `server_info` | The executable, its version, where the connections are and where the files go, the commands that manage them. Behind a gateway, neither paths nor commands. |
+| `server_info` | The executable, its version, where the connections are, the commands that manage them. It also says whether exports are files or links, and whether those links are answered. Behind a gateway, it gives neither paths nor commands. |
 | `read_domain_note` | What the owner wrote about the data as a whole, and the general questions with their answers. |
 | `list_views` | The views the agent may query, with what each one is and the questions it answers. |
 | `describe_view` | The columns of one view: nature, label, description, unit, what the server allows on each, the values of its codes, the most rows a query on it returns, the questions asked about it. |
@@ -224,19 +224,31 @@ shows them depends on the client. A result without rows writes no file.
 
 ## Files given as links
 
-Behind an MCP gateway, Facets runs on another machine than the user's, and the path of a file on that
-machine is of no use to them. Facets can give a link instead: `query_to_file` writes the file where
-Facets runs, and returns an address the user opens in a browser to download it.
+`query_to_file` can return a link instead of a path. It writes the file where Facets runs, and gives an
+address to open in a browser to download it.
+
+Behind an MCP gateway, the link is a necessity: Facets runs on another machine than the user's, and the
+path of a file on that machine is of no use to them. On your own workstation, it is a choice: you
+download the file from the conversation, instead of looking for it in its folder.
 
 Two environment variables turn this mode on, and are declared together:
 
 - `FACETS_LISTEN_URL`, the address Facets listens on, for example `http://127.0.0.1:5190`;
-- `FACETS_PUBLIC_URL`, the address the files are reached under from outside, for example
-  `https://gateway.example/files/facets`. Facets only uses it to compose the links and to recognise the
-  requests meant for it.
+- `FACETS_PUBLIC_URL`, the address the links carry, for example `https://gateway.example/files/facets`
+  behind a gateway. Facets uses it to compose the links and to recognise the requests meant for it.
 
 The mode applies to the whole instance: every export becomes a link, and the tool `use_export_folder`
 goes away. Without these two variables, files go to the workstation and Facets opens no port.
+
+### Links on your workstation
+
+Give the two variables the same address, for example `http://127.0.0.1:5190`. Any port will do, as long
+as no other program uses it.
+
+These links open on your workstation only. To share an export with a colleague, send the file you
+downloaded: the link would lead them nowhere. Files are no longer sorted into one folder per subject, nor
+do they come with their `.json` description. Facets deletes its own files after a few days; those you
+downloaded are yours to keep.
 
 ### What the gateway takes care of
 
@@ -261,9 +273,9 @@ other accounts can reach the local address, and only the identifier stops them.
 `query_to_file` waits five seconds for the export. A longer one goes on without the call, and the agent
 receives the link at once. Opened too early, the link shows a page saying that the file is being
 prepared, then the download starts by itself. When there is no file to give, the page says why, in
-French or in English as the browser prefers. Three exports run at a time, and the next ones wait for
-their turn. An export under way stops with the Facets process: its link then says that the preparation
-was interrupted, and the file has to be asked for again.
+French or in English as the browser prefers. Each instance of Facets runs three exports at a time, and the
+next ones wait for their turn. An export under way stops with the instance that runs it: its link then
+says that the preparation was interrupted, and the file has to be asked for again.
 
 A file is kept for seven days, then deleted. For thirty more days, its link says that the file is no
 longer available. The files share 5 GB. When that space is full, Facets refuses a new export: deleting
@@ -271,14 +283,30 @@ a file before its time would break a link already given. `FACETS_PUBLISH_DAYS` a
 `FACETS_PUBLISH_MAX_GB` change the duration and the space.
 
 The files are in `%LOCALAPPDATA%\SharpPyxis.SqlServer.Facets\published\<port>`, under the Windows
-account that starts Facets. They are not encrypted. Each instance that publishes needs a port of its
-own: if the port is already taken, it does not start and says so on its error output.
+account that starts Facets. They are not encrypted. Facets deletes the files past their date when it
+starts, then every hour. While no instance runs, they stay on the disk.
+
+### Several instances on one machine
+
+An MCP client may start several instances of Facets with the same configuration, for example one per
+conversation. Only one can listen on the port. It gives the files of all the others, which write theirs
+to the same folder. When it stops, another one takes the port within ten seconds, or as soon as it is
+asked for an export. A link opened in the meantime gets no answer, and works again afterwards.
+
+This takes the same value for both variables in every instance. To keep the files of two instances apart,
+for example when a gateway serves two companies, give each its own port and its own public address.
+
+When the port is held by another program, or by an instance set to another public address, Facets starts
+all the same. All its tools answer except `query_to_file`, which refuses the export without running the
+query, since the link would lead nowhere. Facets says so on its error output, with the PowerShell
+command that finds the process: `Get-NetTCPConnection -LocalPort 5190`.
 
 ### What the model receives
 
 The model receives the link and the description of the file, never the rows. It is told not to open the
-link, but that instruction is not a protection: an agent that the gateway lets reach the files could
-read this one. The description does not come with the file, which is downloaded alone.
+link, but that instruction is not a protection: an agent that the gateway lets reach the files, or that
+can open an address of your workstation, could read this one. The description does not come with the file,
+which is downloaded alone.
 
 ## What it costs
 
@@ -399,7 +427,7 @@ Eight environment variables set up the MCP server, all optional. The last four o
 | `CONNECTION_STRING` | A single connection, declared without the file. It serves where DPAPI does not exist, outside Windows. The password is then in plain text in the configuration of the client, and its files go to the default root. |
 | `FACETS_DESCRIPTION` | A label for that single connection, in plain words. |
 | `FACETS_LISTEN_URL` | The address Facets listens on, in `http` and on this machine only. Goes with the next one. |
-| `FACETS_PUBLIC_URL` | The address the files are reached under, in `http` or `https`. |
+| `FACETS_PUBLIC_URL` | The address the links carry, in `http` or `https`. The same as the previous one for links on your workstation. |
 | `FACETS_PUBLISH_DAYS` | How many days a file is kept, 7 by default. |
 | `FACETS_PUBLISH_MAX_GB` | The space the files may take all together, in gigabytes, 5 by default. |
 

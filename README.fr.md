@@ -38,8 +38,9 @@ avec le login que vous avez déclaré. Rien n'est installé sur l'instance en de
 du login.
 
 Le serveur MCP peut aussi tourner derrière une passerelle MCP, sur une machine que ses utilisateurs
-n'ont pas sous la main. Il peut alors [donner ses fichiers par un lien](#des-fichiers-donnés-par-un-lien).
-Il ouvre pour cela un port, que seule cette machine peut atteindre.
+n'ont pas sous la main. Il peut alors [donner ses fichiers par un lien](#des-fichiers-donnés-par-un-lien),
+comme il peut le faire sur votre poste. Il ouvre pour cela un port, que seule la machine où il tourne
+peut atteindre.
 
 ## Ce qui garantit ce que l'agent lit
 
@@ -140,7 +141,7 @@ dont il vient.
 | Outil | Ce qu'il fait |
 | --- | --- |
 | `use_connection` | Liste les connexions déclarées, ou en sélectionne une. Pour une connexion qui ne nomme qu'un serveur, propose les bases que le login peut ouvrir, sans celles du système. |
-| `server_info` | L'exécutable, sa version, où sont les connexions et où vont les fichiers, les commandes qui les gèrent. Derrière une passerelle, ni chemin ni commande. |
+| `server_info` | L'exécutable, sa version, où sont les connexions, les commandes qui les gèrent. Il dit aussi si les exports sont des fichiers ou des liens, et si ces liens répondent. Derrière une passerelle, il ne donne ni chemin ni commande. |
 | `read_domain_note` | Ce que le propriétaire a écrit sur les données dans leur ensemble, et les questions générales avec leurs réponses. |
 | `list_views` | Les vues que l'agent peut interroger, avec ce que chacune est et les questions auxquelles elle répond. |
 | `describe_view` | Les colonnes d'une vue : nature, libellé, description, unité, ce que le serveur permet sur chacune, les valeurs de ses codes, le nombre maximal de lignes d'une requête sur elle, les questions posées dessus. |
@@ -232,20 +233,33 @@ fichier.
 
 ## Des fichiers donnés par un lien
 
-Derrière une passerelle MCP, Facets tourne sur une autre machine que celle de l'utilisateur, et le
-chemin d'un fichier de cette machine ne lui sert à rien. Facets peut donner un lien à la place :
-`query_to_file` écrit le fichier là où Facets tourne, et rend une adresse que l'utilisateur ouvre dans
-son navigateur pour le télécharger.
+`query_to_file` peut rendre un lien au lieu d'un chemin. Il écrit le fichier là où Facets tourne, et
+donne une adresse à ouvrir dans un navigateur pour le télécharger.
+
+Derrière une passerelle MCP, ce lien est nécessaire : Facets tourne sur une autre machine que celle de
+l'utilisateur, et le chemin d'un fichier de cette machine ne lui sert à rien. Sur votre propre poste, il
+est un choix : vous téléchargez le fichier depuis la conversation, au lieu d'aller le chercher dans son
+dossier.
 
 Deux variables d'environnement activent ce mode, et se déclarent ensemble :
 
 - `FACETS_LISTEN_URL`, l'adresse où Facets écoute, par exemple `http://127.0.0.1:5190` ;
-- `FACETS_PUBLIC_URL`, l'adresse par laquelle les fichiers s'atteignent de l'extérieur, par exemple
-  `https://passerelle.example/files/facets`. Facets ne s'en sert que pour composer les liens et pour
-  reconnaître les requêtes qui lui sont destinées.
+- `FACETS_PUBLIC_URL`, l'adresse que portent les liens, par exemple
+  `https://passerelle.example/files/facets` derrière une passerelle. Facets s'en sert pour composer les
+  liens et pour reconnaître les requêtes qui lui sont destinées.
 
 Le mode vaut pour toute l'instance : chaque export devient un lien, et l'outil `use_export_folder`
 disparaît. Sans ces deux variables, les fichiers vont sur le poste et Facets n'ouvre aucun port.
+
+### Des liens sur votre poste
+
+Donnez aux deux variables la même adresse, par exemple `http://127.0.0.1:5190`. Le port est à votre
+choix, pourvu qu'aucun autre programme ne l'emploie.
+
+Ces liens ne s'ouvrent que sur votre poste. Pour partager un export avec un collègue, envoyez-lui le
+fichier téléchargé, car le lien ne le mènerait nulle part. Les fichiers ne sont plus rangés dans un
+dossier par sujet, ni accompagnés de leur description en `.json`. Facets supprime les siens au bout de
+quelques jours ; ceux que vous avez téléchargés restent à vous.
 
 ### Ce que la passerelle prend en charge
 
@@ -271,9 +285,9 @@ atteindre l'adresse locale, et seul l'identifiant les arrête.
 `query_to_file` attend l'export cinq secondes. Un export plus long continue sans l'appel, et l'agent
 reçoit le lien aussitôt. Ouvert trop tôt, le lien affiche une page qui annonce la préparation, puis le
 téléchargement démarre de lui-même. Quand il n'y a pas de fichier à donner, la page dit pourquoi, en
-français ou en anglais selon le navigateur. Trois exports tournent à la fois, et les suivants attendent
-leur tour. Un export en cours s'arrête avec le processus de Facets : le lien annonce alors une
-préparation interrompue, et le fichier est à redemander.
+français ou en anglais selon le navigateur. Chaque instance de Facets exécute trois exports à la fois, et
+les suivants attendent leur tour. Un export en cours s'arrête avec l'instance qui l'exécute : le lien
+annonce alors une préparation interrompue, et le fichier est à redemander.
 
 Un fichier est gardé sept jours, puis supprimé. Son lien indique pendant encore trente jours que le
 fichier n'est plus disponible. Les fichiers disposent ensemble de 5 Go. Quand cet espace est plein,
@@ -281,15 +295,32 @@ Facets refuse un nouvel export : effacer un fichier avant son échéance cassera
 `FACETS_PUBLISH_DAYS` et `FACETS_PUBLISH_MAX_GB` changent la durée et l'espace.
 
 Les fichiers sont dans `%LOCALAPPDATA%\SharpPyxis.SqlServer.Facets\published\<port>`, sous le compte
-Windows qui lance Facets. Ils ne sont pas chiffrés. Chaque instance qui publie a besoin de son propre
-port : si le port est déjà pris, elle ne démarre pas et le signale sur sa sortie d'erreur.
+Windows qui lance Facets. Ils ne sont pas chiffrés. Facets supprime les fichiers échus à son démarrage,
+puis toutes les heures. Tant qu'aucune instance ne tourne, ils restent sur le disque.
+
+### Plusieurs instances sur une machine
+
+Un client MCP peut lancer plusieurs instances de Facets avec la même configuration, par exemple une par
+conversation. Une seule peut écouter sur le port. Elle donne les fichiers de toutes les autres, qui
+écrivent les leurs dans le même dossier. Quand elle s'arrête, une autre prend le port dans les dix
+secondes, ou dès qu'un export lui est demandé. Un lien ouvert dans cet intervalle ne répond pas, et
+répond de nouveau ensuite.
+
+Ce partage demande que les deux variables soient les mêmes. Pour garder séparés les fichiers de deux
+instances, donnez à chacune son port et son adresse publique, par exemple quand une passerelle sert deux
+entreprises.
+
+Si le port est tenu par un autre programme, ou par une instance réglée sur une autre adresse publique,
+Facets démarre quand même. Tous ses outils répondent, sauf `query_to_file` : il refuse l'export sans
+lancer la requête, puisque le lien ne mènerait nulle part. Facets le signale sur sa sortie d'erreur,
+avec la commande PowerShell qui trouve le processus en cause : `Get-NetTCPConnection -LocalPort 5190`.
 
 ### Ce que le modèle reçoit
 
 Le modèle reçoit le lien et la description du fichier, jamais les lignes. Il est instruit de ne pas
 ouvrir le lien, mais cette consigne n'est pas une protection : un agent à qui la passerelle donne accès
-aux fichiers pourrait lire celui-ci. La description n'accompagne pas le fichier, qui se télécharge
-seul.
+aux fichiers, ou qui peut ouvrir une adresse de votre poste, pourrait lire celui-ci. La description
+n'accompagne pas le fichier, qui se télécharge seul.
 
 ## Ce que ça coûte
 
@@ -414,7 +445,7 @@ inutilisable empêche le démarrage :
 | `CONNECTION_STRING` | Une connexion unique, déclarée sans le fichier. Elle sert là où DPAPI n'existe pas, hors de Windows. Le mot de passe est alors en clair dans la configuration du client, et ses fichiers vont à la racine par défaut. |
 | `FACETS_DESCRIPTION` | Un libellé pour cette connexion unique, en mots. |
 | `FACETS_LISTEN_URL` | L'adresse où Facets écoute, en `http` et sur cette machine seulement. Va avec la suivante. |
-| `FACETS_PUBLIC_URL` | L'adresse par laquelle les fichiers s'atteignent, en `http` ou en `https`. |
+| `FACETS_PUBLIC_URL` | L'adresse que portent les liens, en `http` ou en `https`. La même que la précédente pour des liens sur votre poste. |
 | `FACETS_PUBLISH_DAYS` | Combien de jours un fichier est gardé, 7 par défaut. |
 | `FACETS_PUBLISH_MAX_GB` | L'espace que les fichiers peuvent occuper ensemble, en gigaoctets, 5 par défaut. |
 
