@@ -30,28 +30,18 @@ if (verb != "serve" && !Console.IsInputRedirected)
     return 0;
 }
 
-// Apart from the host, and before it: the MCP server reads stdin from the moment it is built, and that read
-// cannot be cancelled, so an address already taken would leave the process hanging instead of stopping it.
+// An address already taken stops nothing: a client may run several instances of this server with the same
+// settings, and each must answer its queries.
 await using var exports = settings.Publication is { } publication ? new ExportServer(publication) : null;
 if (exports is not null)
-{
-    try
-    {
-        await exports.StartAsync(CancellationToken.None);
-    }
-    catch (InvalidOperationException exception)
-    {
-        Console.Error.WriteLine(exception.Message);
-        return 1;
-    }
-}
+    await exports.StartAsync(CancellationToken.None);
 
 var builder = Host.CreateApplicationBuilder(args);
 
 // stdout belongs to the MCP protocol: every log goes to stderr.
 builder.Logging.AddConsole(options => options.LogToStandardErrorThreshold = LogLevel.Trace);
 
-var tools = new FacetsTools(settings, store).CreateTools().ToList();
+var tools = new FacetsTools(settings, store, exports).CreateTools().ToList();
 
 builder.Services
     .AddMcpServer(options => options.ServerInstructions =

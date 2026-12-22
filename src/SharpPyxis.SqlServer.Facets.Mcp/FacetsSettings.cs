@@ -102,8 +102,9 @@ internal sealed record PublicationSettings(Uri ListenUrl, Uri PublicUrl, string 
             throw new InvalidOperationException(
                 $"FACETS_PUBLIC_URL must be the http or https address people reach the files under, such as https://gateway.example/files/facets, not '{address}'.");
 
-        // One folder per port: two instances on a machine may serve two databases, and a file of one is
-        // not to be had through the address of the other.
+        // One folder per port, which the instances given the same two addresses share. One given the same
+        // port and another public address gives no link while the first runs, so that a file of one is not
+        // to be had through the address of the other.
         return new PublicationSettings(listenUrl, publicUrl, Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "SharpPyxis.SqlServer.Facets", "published", listenUrl.Port.ToString(System.Globalization.CultureInfo.InvariantCulture)))

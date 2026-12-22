@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Net;
+using System.Net.Sockets;
 using System.Text.RegularExpressions;
 using Microsoft.Data.SqlClient;
 using SharpPyxis.SqlServer.Facets.Mcp;
@@ -11,9 +13,11 @@ namespace SharpPyxis.SqlServer.Facets.Tests;
 /// as a test needs.
 /// </summary>
 [Collection(DemoDatabaseCollection.Name)]
-public sealed partial class PublishedExportTests(DemoDatabase database) : IDisposable
+public sealed partial class PublishedExportTests(DemoDatabase database) : IAsyncDisposable
 {
     private readonly string _root = Path.Combine(Path.GetTempPath(), "SharpPyxis.SqlServer.Facets.Tests", $"published-{Guid.NewGuid():N}");
+    private readonly int _port = FreePort();
+    private readonly List<ExportServer> _servers = [];
 
     [Fact]
     public async Task A_quick_export_is_ready_with_its_rows_and_tells_no_path()
@@ -141,6 +145,21 @@ public sealed partial class PublishedExportTests(DemoDatabase database) : IDispo
         Assert.Equal(1000, store.Room());
     }
 
+    [Fact]
+    public async Task An_export_nobody_could_download_is_refused_before_its_query_and_query_still_answers()
+    {
+        using var program = new TcpListener(IPAddress.Loopback, _port);
+        program.Start();
+        var tools = Tools();
+
+        var refused = await ExportAsync(tools, "v_customers", "name");
+
+        Assert.Contains("Refused: the address this server gives its files from is held by something else", refused);
+        Assert.DoesNotContain("https://", refused);
+        Assert.False(Directory.Exists(_root));
+        Assert.Contains("v_customers", await tools.ListViews(cancellationToken: TestContext.Current.CancellationToken));
+    }
+
     private string Written(TimeSpan retention)
     {
         using var export = new ExportStore(_root, retention).Begin("Old.csv");
@@ -182,9 +201,15 @@ public sealed partial class PublishedExportTests(DemoDatabase database) : IDispo
     private FacetsTools Tools(TimeSpan? grace = null, bool publishes = true, long maxBytes = ExportStore.DefaultMaxBytes)
     {
         var entry = new ConnectionEntry { Id = 0, Server = DemoDatabase.Server, Database = DemoDatabase.Name, TrustServerCertificate = true };
-        var publication = new PublicationSettings(new Uri("http://127.0.0.1:5190"), new Uri("https://gateway.example/files/facets"), _root) { Grace = grace ?? TimeSpan.FromSeconds(20), MaxBytes = maxBytes };
+        var publication = new PublicationSettings(new Uri($"http://127.0.0.1:{_port}"), new Uri("https://gateway.example/files/facets"), _root) { Grace = grace ?? TimeSpan.FromSeconds(20), MaxBytes = maxBytes };
         var settings = new FacetsSettings(FacetsSettings.DefaultMaxRows, UnusedConfigPath, entry) { Publication = publishes ? publication : null };
-        return new FacetsTools(settings, new ConnectionStore(UnusedConfigPath));
+        if (!publishes)
+            return new FacetsTools(settings, new ConnectionStore(UnusedConfigPath));
+
+        // Not started: the first export opens the address, as it does after another instance stopped.
+        var server = new ExportServer(publication);
+        _servers.Add(server);
+        return new FacetsTools(settings, new ConnectionStore(UnusedConfigPath), server);
     }
 
     private ExportStore Store() => new(_root, ExportStore.DefaultRetention);
@@ -234,8 +259,17 @@ public sealed partial class PublishedExportTests(DemoDatabase database) : IDispo
         return (int)command.ExecuteScalar();
     }
 
-    public void Dispose()
+    private static int FreePort()
     {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        return ((IPEndPoint)listener.LocalEndpoint).Port;
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        foreach (var server in _servers)
+            await server.DisposeAsync();
         if (Directory.Exists(_root))
             Directory.Delete(_root, recursive: true);
     }

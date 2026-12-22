@@ -153,7 +153,13 @@ internal sealed partial class FacetsTools
         PublicationSettings publication, string connectionString, ComposedQuery composed, string fileName,
         Func<long?, string> sheet, CancellationToken cancellationToken)
     {
-        var (exports, runner) = _published!.Value;
+        var (exports, runner, server) = _published!.Value;
+
+        // Asked before the query: a file nobody can download is not worth reading a whole view. What holds
+        // the address goes to the log, for whoever runs this machine.
+        if (!await server.IsAnsweredAsync(cancellationToken))
+            return "Refused: the address this server gives its files from is held by something else on its machine, so a link would lead "
+                   + "nowhere. Nothing was written, and query still works. Tell the user, and that the log of this server says what to look at.";
 
         // Files past their date may still be there, until the next sweep: they are no reason to refuse.
         if (exports.Room() <= 0)
@@ -194,15 +200,16 @@ internal sealed partial class FacetsTools
 
     // The store and the runner of a server that publishes; null when exports are files of this workstation.
     // stdout belongs to the protocol: what an export fails on goes to stderr, like every log.
-    private readonly (ExportStore Exports, ExportRunner Runner)? _published = Published(settings.Publication);
+    private readonly (ExportStore Exports, ExportRunner Runner, ExportServer Server)? _published = Published(settings.Publication, exportServer);
 
-    private static (ExportStore, ExportRunner)? Published(PublicationSettings? publication)
+    private static (ExportStore, ExportRunner, ExportServer)? Published(PublicationSettings? publication, ExportServer? server)
     {
         if (publication is null)
             return null;
 
+        ArgumentNullException.ThrowIfNull(server);
         var exports = publication.OpenStore();
-        return (exports, new ExportRunner(exports, (id, exception) => Console.Error.WriteLine($"Export {id} failed: {exception}")));
+        return (exports, new ExportRunner(exports, (id, exception) => Console.Error.WriteLine($"Export {id} failed: {exception}")), server);
     }
 
     private static ExportSheet Describe(

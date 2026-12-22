@@ -11,7 +11,7 @@ namespace SharpPyxis.SqlServer.Facets.Mcp;
 /// The tools of the server, bound to one database at a time. Every result names the target it came
 /// from; no tool accepts SQL.
 /// </summary>
-internal sealed partial class FacetsTools(FacetsSettings settings, ConnectionStore store)
+internal sealed partial class FacetsTools(FacetsSettings settings, ConnectionStore store, ExportServer? exportServer = null)
 {
     /// <summary>
     /// How long a call finding no connection gives a use_connection sent with it to start. It covers the

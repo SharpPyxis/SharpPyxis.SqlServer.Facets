@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Sockets;
@@ -134,14 +135,106 @@ public sealed class ExportServerTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task An_address_already_taken_stops_the_second_server_and_says_so()
+    public async Task A_second_server_with_the_same_settings_starts_and_the_first_answers_for_its_exports()
     {
         await using var second = new ExportServer(_publication);
+        await second.StartAsync(TestContext.Current.CancellationToken);
 
-        var refusal = await Assert.ThrowsAsync<InvalidOperationException>(() => second.StartAsync(TestContext.Current.CancellationToken));
+        Assert.True(await second.IsAnsweredAsync(TestContext.Current.CancellationToken));
+        using var response = await GetAsync(Ready("written by the second"));
+        Assert.Equal("written by the second", await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+    }
 
-        Assert.Contains($"cannot listen on {_publication.ListenUrl.Authority}", refusal.Message);
-        Assert.Contains("FACETS_LISTEN_URL", refusal.Message);
+    [Fact]
+    public async Task A_second_server_takes_over_by_itself_when_the_first_stops()
+    {
+        var export = Ready("given by the first");
+        await using var second = new ExportServer(_publication) { TakeOverInterval = TimeSpan.FromMilliseconds(50) };
+        await second.StartAsync(TestContext.Current.CancellationToken);
+
+        await _server.DisposeAsync();
+
+        var waited = Stopwatch.StartNew();
+        while (!Store().IsServed(_publication.PublicUrl))
+        {
+            Assert.True(waited.Elapsed < TimeSpan.FromSeconds(10), "Waited 10 seconds.");
+            await Task.Delay(20, TestContext.Current.CancellationToken);
+        }
+
+        using var response = await GetAsync(export);
+        Assert.Equal("given by the first", await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task A_link_asked_for_right_after_the_first_stopped_is_answered()
+    {
+        await using var second = new ExportServer(_publication) { TakeOverInterval = TimeSpan.FromHours(1) };
+        await second.StartAsync(TestContext.Current.CancellationToken);
+        await _server.DisposeAsync();
+
+        Assert.True(await second.IsAnsweredAsync(TestContext.Current.CancellationToken));
+
+        using var response = await GetAsync(Ready("x"));
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Servers_started_together_leave_one_to_answer_for_all()
+    {
+        var publication = _publication with { ListenUrl = new Uri($"http://127.0.0.1:{FreePort()}"), Root = _root + "-together" };
+        var servers = Enumerable.Range(0, 6).Select(_ => new ExportServer(publication)).ToList();
+
+        await Task.WhenAll(servers.Select(server => Task.Run(() => server.StartAsync(TestContext.Current.CancellationToken))));
+        var answered = await Task.WhenAll(servers.Select(server => server.IsAnsweredAsync(TestContext.Current.CancellationToken)));
+
+        Assert.All(answered, Assert.True);
+        foreach (var server in servers)
+            await server.DisposeAsync();
+        Directory.Delete(publication.Root, recursive: true);
+    }
+
+    [Fact]
+    public async Task An_address_held_by_another_program_is_not_answered()
+    {
+        using var program = new TcpListener(IPAddress.Loopback, 0);
+        program.Start();
+        var publication = _publication with
+        {
+            ListenUrl = new Uri($"http://127.0.0.1:{((IPEndPoint)program.LocalEndpoint).Port}"), Root = _root + "-other",
+        };
+        await using var server = new ExportServer(publication);
+        await server.StartAsync(TestContext.Current.CancellationToken);
+
+        Assert.False(await server.IsAnsweredAsync(TestContext.Current.CancellationToken));
+
+        program.Stop();
+        Assert.True(await server.IsAnsweredAsync(TestContext.Current.CancellationToken));
+        await server.DisposeAsync();
+        Directory.Delete(publication.Root, recursive: true);
+    }
+
+    [Fact]
+    public async Task Two_servers_on_one_port_with_two_public_addresses_do_not_share_their_files()
+    {
+        await using var second = new ExportServer(_publication with { PublicUrl = new Uri("https://gateway.example/files/other") });
+        await second.StartAsync(TestContext.Current.CancellationToken);
+
+        Assert.False(await second.IsAnsweredAsync(TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task A_folder_left_marked_as_served_is_not_taken_for_a_server()
+    {
+        await _server.DisposeAsync();
+
+        // The file is still there, and nobody holds it: what a power cut leaves.
+        Assert.Single(Directory.GetFiles(_root, "serving-*.lock"));
+        Assert.False(Store().IsServed(_publication.PublicUrl));
+
+        await using var next = new ExportServer(_publication);
+        await next.StartAsync(TestContext.Current.CancellationToken);
+        using var response = await GetAsync(Ready("x"));
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
     [Theory]

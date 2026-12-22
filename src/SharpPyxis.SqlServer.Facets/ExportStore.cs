@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -156,6 +157,38 @@ public sealed class ExportStore(string root, TimeSpan retention, TimeProvider? c
         StoredExport Tell(ExportState state) => new(
             id, request.FileName, request.StartedAt, state, outcome?.Rows ?? 0, outcome?.Failure, outcome?.ExpiresAt,
             Path.Combine(folder, ExportFiles.Data));
+    }
+
+    /// <summary>
+    /// Whether a process answers for the files of this root under this public address. Known by a file it
+    /// holds open, as for an export under way: Windows lets go of it with the process, however it dies, so
+    /// that a file left behind says nothing.
+    /// </summary>
+    public bool IsServed(Uri publicUrl) => ExportFiles.IsHeld(ServingPath(publicUrl));
+
+    /// <summary>
+    /// Says that this process answers for the files of this root under this public address, until what is
+    /// returned is disposed. Null when another process says so already, or is asking at this very moment.
+    /// </summary>
+    public IDisposable? TryServe(Uri publicUrl)
+    {
+        Directory.CreateDirectory(root);
+        try
+        {
+            return new FileStream(ServingPath(publicUrl), FileMode.OpenOrCreate, FileAccess.Write, FileShare.None, bufferSize: 1);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    // Named after the public address: a server announcing another one is not told that its links are
+    // answered, and gives none that the first would open.
+    private string ServingPath(Uri publicUrl)
+    {
+        var address = SHA256.HashData(Encoding.UTF8.GetBytes(publicUrl.AbsoluteUri.TrimEnd('/')));
+        return Path.Combine(root, $"serving-{Convert.ToHexStringLower(address.AsSpan(0, 8))}.lock");
     }
 
     /// <summary>
