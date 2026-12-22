@@ -54,7 +54,11 @@ public static class SqlComposer
             var nature = column.Nature!.Value;
             if (!NatureRules.Groups(nature))
             {
-                faults.Add($"Column '{column.Name}' is {Describe(nature)} and cannot group rows.");
+                // A name or an address annotated as text is the usual cause, and only the user knows it.
+                faults.Add($"Column '{column.Name}' is {Describe(nature)} and cannot group rows."
+                           + (nature == Nature.Text
+                               ? " If its values are short, as names or addresses are, its nature should be label: propose that to the user, then annotate_column sets it."
+                               : ""));
                 continue;
             }
 
@@ -286,23 +290,31 @@ public static class SqlComposer
         var dimensions = columns.Where(column => column.Aggregation is null).ToList();
         var measures = columns.Where(column => column.Aggregation is not null).ToList();
 
-        if (request.OrderBy is null)
+        if (request.OrderBy.Count == 0)
         {
             var first = measures.Count > 0 ? measures[0] : dimensions.FirstOrDefault();
             return first is null ? "1" : measures.Count > 0 ? $"[{first.Alias}] desc" : $"[{first.Alias}]";
         }
 
-        var (target, index, descending) = request.OrderBy;
-        var list = target == OrderTarget.Measure ? measures : dimensions;
-        var requested = target == OrderTarget.Measure ? request.Measures.Count : request.Dimensions.Count;
-        if (index < 0 || index >= requested)
+        var terms = new List<string>();
+        var named = new HashSet<(OrderTarget, int)>();
+        foreach (var (target, index, descending) in request.OrderBy)
         {
-            faults.Add($"The order names {target.ToString().ToLowerInvariant()} {index}, and the request has {requested}.");
-            return "1";
+            var list = target == OrderTarget.Measure ? measures : dimensions;
+            var requested = target == OrderTarget.Measure ? request.Measures.Count : request.Dimensions.Count;
+            var word = target.ToString().ToLowerInvariant();
+
+            if (index < 0 || index >= requested)
+                faults.Add($"The order names {word} {index}, and the request has {requested}.");
+            // SQL Server refuses a column named twice in an order.
+            else if (!named.Add((target, index)))
+                faults.Add($"The order names {word} {index} twice.");
+            // A refused column is already a fault; the order is reported once the list is whole.
+            else if (index < list.Count)
+                terms.Add($"[{list[index].Alias}]{(descending ? " desc" : "")}");
         }
 
-        // A refused column is already a fault; the order is reported once the list is whole.
-        return index < list.Count ? $"[{list[index].Alias}]{(descending ? " desc" : "")}" : "1";
+        return string.Join(", ", terms);
     }
 
     private static string Alias(HashSet<string> taken, string wanted)

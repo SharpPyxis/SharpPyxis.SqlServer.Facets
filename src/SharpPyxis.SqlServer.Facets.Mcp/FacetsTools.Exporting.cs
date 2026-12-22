@@ -80,8 +80,8 @@ internal sealed partial class FacetsTools
         QueryMeasure[]? measures = null,
         [Description("Conditions every row must satisfy. Operators: equals, in, between, less, less or equal, greater, greater or equal, contains, empty, not empty.")]
         QueryFilter[]? filters = null,
-        [Description("Which column orders the rows: 'dimension' or 'measure', its index in the request, and whether descending. Default: the first measure descending.")]
-        QueryOrder? orderBy = null,
+        [Description("Which columns order the rows, the first one first, each next one breaking ties: 'dimension' or 'measure', its index in the request, and whether descending. Default: the first measure descending.")]
+        QueryOrder[]? orderBy = null,
         [Description("How many rows at most. Omit for all of them.")]
         int? top = null,
         IProgress<ProgressNotificationValue>? progress = null,
@@ -94,7 +94,7 @@ internal sealed partial class FacetsTools
     // Apart from the tool, so that the tests run it without a protocol: the client is given, not read.
     internal async Task<string> QueryToFileAsync(
         string view, string label, QueryDimension[]? dimensions, QueryMeasure[]? measures, QueryFilter[]? filters,
-        QueryOrder? orderBy, int? top, string client, Action<long>? onRows, CancellationToken cancellationToken)
+        QueryOrder[]? orderBy, int? top, string client, Action<long>? onRows, CancellationToken cancellationToken)
     {
         if (await ActiveAsync(cancellationToken) is not { } active)
             return NoConnection;

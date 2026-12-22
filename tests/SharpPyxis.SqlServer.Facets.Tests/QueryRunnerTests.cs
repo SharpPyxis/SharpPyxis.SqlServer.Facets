@@ -114,7 +114,7 @@ public sealed class QueryRunnerTests(DemoDatabase database)
             Dimensions = [new("ordered_on", DateLevel.Month)],
             Measures = [new("discount_rate", Aggregation.Avg), new("quantity", Aggregation.Sum)],
             Filters = [new("ordered_on", FilterOperator.Between, ["2026-01-01", "2026-02-28"])],
-            OrderBy = new(OrderTarget.Dimension, 0),
+            OrderBy = [new(OrderTarget.Dimension, 0)],
         });
 
         Assert.Equal(["2026-01", "2026-02"], result.Rows.Select(row => row[0]));
@@ -125,13 +125,31 @@ public sealed class QueryRunnerTests(DemoDatabase database)
     }
 
     [Fact]
+    public async Task Sorts_inside_each_value_of_the_first_column()
+    {
+        var result = await RunAsync(new QueryRequest
+        {
+            View = "v_sales",
+            Dimensions = [new("ordered_on", DateLevel.Month), new("customer_city")],
+            OrderBy = [new(OrderTarget.Dimension, 0, Descending: true), new(OrderTarget.Dimension, 1)],
+        });
+
+        var months = result.Rows.Select(row => row[0]!).ToList();
+        Assert.True(months.Distinct().Count() > 1);
+        Assert.Contains(result.Rows.GroupBy(row => row[0]), month => month.Count() > 1);
+        Assert.Equal(months.OrderByDescending(month => month, StringComparer.Ordinal), months);
+        foreach (var month in result.Rows.GroupBy(row => row[0]))
+            Assert.Equal(month.Select(row => row[1]).OrderBy(city => city, StringComparer.Create(new("fr-FR"), ignoreCase: true)), month.Select(row => row[1]));
+    }
+
+    [Fact]
     public async Task Cuts_at_the_limit_and_says_so()
     {
         var result = await RunAsync(new QueryRequest
         {
             View = "v_sales",
             Dimensions = [new("sale_id")],
-            OrderBy = new(OrderTarget.Dimension, 0),
+            OrderBy = [new(OrderTarget.Dimension, 0)],
         }, maxRows: 3);
 
         Assert.Equal(3, result.Rows.Count);
@@ -151,7 +169,7 @@ public sealed class QueryRunnerTests(DemoDatabase database)
             Dimensions = [new("customer_city")],
             Measures = [new("customer_name", Aggregation.CountDistinct)],
             Filters = [new("product_name", FilterOperator.Contains, ["oak"])],
-            OrderBy = new(OrderTarget.Measure, 0, Descending: true),
+            OrderBy = [new(OrderTarget.Measure, 0, Descending: true)],
         });
 
         Assert.Equal("Nantes", result.Rows[0][0]);
@@ -166,7 +184,7 @@ public sealed class QueryRunnerTests(DemoDatabase database)
             View = "v_sales",
             Dimensions = [new("ordered_on"), new("is_paid"), new("customer_city")],
             Filters = [new("order_id", FilterOperator.In, ["1001", "1004"])],
-            OrderBy = new(OrderTarget.Dimension, 0),
+            OrderBy = [new(OrderTarget.Dimension, 0)],
         });
 
         Assert.Equal(["2026-01-08", "true", "Nantes"], result.Rows[0]);

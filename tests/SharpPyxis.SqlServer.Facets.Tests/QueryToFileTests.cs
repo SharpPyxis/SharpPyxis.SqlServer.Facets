@@ -98,7 +98,7 @@ public sealed class QueryToFileTests(DemoDatabase database) : IDisposable
             dimensions: [new() { Column = "name" }, new() { Column = "email" }, new() { Column = "is_active" }],
             measures: [new() { Column = "paid_cents", Aggregation = "sum" }],
             filters: [new() { Column = "email", Operator = "not empty" }],
-            orderBy: new() { By = "dimension", Index = 0 }, top: null,
+            orderBy: [new() { By = "dimension", Index = 0 }], top: null,
             client: "tests", onRows: null, TestContext.Current.CancellationToken);
 
         var folder = Path.Combine(_root, "Customers");

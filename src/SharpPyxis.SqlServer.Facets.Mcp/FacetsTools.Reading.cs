@@ -37,7 +37,7 @@ internal sealed partial class FacetsTools
         var catalog = await ReadCatalogAsync(active, cancellationToken);
         if (catalog.Views.Count == 0)
             return active.Stamp("No view is exposed to the agent yet: the owner writes views in the schema facets, "
-                                + "runs refresh_catalog, and annotates them.");
+                                + "runs refresh_catalog, annotates them, and opens the columns to query.");
 
         var report = new StringBuilder("view\tlabel\tanswers\n");
         foreach (var view in catalog.Views)
@@ -128,8 +128,8 @@ internal sealed partial class FacetsTools
         QueryMeasure[]? measures = null,
         [Description("Conditions every row must satisfy. Operators: equals, in, between, less, less or equal, greater, greater or equal, contains, empty, not empty.")]
         QueryFilter[]? filters = null,
-        [Description("Which result column orders the rows: 'dimension' or 'measure', its index in the request, and whether descending. Default: the first measure descending.")]
-        QueryOrder? orderBy = null,
+        [Description("Which result columns order the rows, the first one first, each next one breaking ties: 'dimension' or 'measure', its index in the request, and whether descending. Default: the first measure descending.")]
+        QueryOrder[]? orderBy = null,
         [Description("How many rows at most. The view caps it, as describe_view gives it; it cannot be raised above the cap.")]
         int? top = null,
         CancellationToken cancellationToken = default)
@@ -173,16 +173,16 @@ internal sealed partial class FacetsTools
     // The request as query and query_to_file both take it. A word the server does not know is a fault,
     // reported before the composer runs, with a placeholder in its stead.
     private static QueryRequest BuildRequest(
-        string view, QueryDimension[]? dimensions, QueryMeasure[]? measures, QueryFilter[]? filters, QueryOrder? orderBy, int? top,
+        string view, QueryDimension[]? dimensions, QueryMeasure[]? measures, QueryFilter[]? filters, QueryOrder[]? orderBy, int? top,
         List<string> faults) => new()
     {
         View = view,
         Dimensions = [.. (dimensions ?? []).Select(d => new DimensionRequest(d.Column, Parse(Levels, d.Level, "level", faults)))],
         Measures = [.. (measures ?? []).Select(m => new MeasureRequest(m.Column, Parse(Aggregations, m.Aggregation, "aggregation", faults) ?? Aggregation.Count))],
         Filters = [.. (filters ?? []).Select(f => new FilterRequest(f.Column, Parse(Operators, f.Operator, "operator", faults) ?? FilterOperator.Equals, f.Values ?? []))],
-        OrderBy = orderBy is null ? null : new OrderRequest(
-            orderBy.By?.Equals("measure", StringComparison.OrdinalIgnoreCase) == true ? OrderTarget.Measure : OrderTarget.Dimension,
-            orderBy.Index, orderBy.Descending),
+        OrderBy = [.. (orderBy ?? []).Select(o => new OrderRequest(
+            o.By?.Equals("measure", StringComparison.OrdinalIgnoreCase) == true ? OrderTarget.Measure : OrderTarget.Dimension,
+            o.Index, o.Descending))],
         Top = top,
     };
 
@@ -281,7 +281,7 @@ public sealed record QueryFilter
     public string[]? Values { get; init; }
 }
 
-/// <summary>Which result column orders the rows.</summary>
+/// <summary>A result column that orders the rows.</summary>
 public sealed record QueryOrder
 {
     /// <summary>'dimension' or 'measure'.</summary>

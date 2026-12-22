@@ -44,7 +44,7 @@ public sealed class SqlComposerTests(DemoDatabase database)
             View = "v_sales",
             Dimensions = [new("ordered_on", DateLevel.Month)],
             Measures = [new("sale_id", Aggregation.Count)],
-            OrderBy = new(OrderTarget.Dimension, 0),
+            OrderBy = [new(OrderTarget.Dimension, 0)],
             Top = 5000,
         }, 200);
 
@@ -115,12 +115,48 @@ public sealed class SqlComposerTests(DemoDatabase database)
             View = "v_sales",
             Measures = [new("quantity", Aggregation.Sum)],
             Filters = [new("ordered_on", FilterOperator.Between, ["2026-01-01", "soon"])],
-            OrderBy = new(OrderTarget.Measure, 1),
+            OrderBy = [new(OrderTarget.Measure, 1)],
         }).Faults;
 
         Assert.Equal(2, faults.Count);
         Assert.Contains("'soon' is not a valid date for 'ordered_on'", faults[0]);
         Assert.Contains("The order names measure 1, and the request has 1", faults[1]);
+    }
+
+    [Fact]
+    public async Task Orders_by_several_columns_in_the_order_given()
+    {
+        var query = SqlComposer.Compose(await CatalogAsync(), new QueryRequest
+        {
+            View = "v_sales",
+            Dimensions = [new("ordered_on", DateLevel.Year), new("status")],
+            Measures = [new("quantity", Aggregation.Sum)],
+            OrderBy = [new(OrderTarget.Dimension, 0, Descending: true), new(OrderTarget.Measure, 0, Descending: true), new(OrderTarget.Dimension, 1)],
+        }, 200);
+
+        Assert.EndsWith("order by [ordered_on_year] desc, [sum_quantity] desc, [status];", query.Sql);
+    }
+
+    [Fact]
+    public async Task Refuses_an_order_naming_a_column_twice()
+    {
+        var faults = Refusal(await CatalogAsync(), new QueryRequest
+        {
+            View = "v_sales",
+            Dimensions = [new("status")],
+            OrderBy = [new(OrderTarget.Dimension, 0), new(OrderTarget.Dimension, 0, Descending: true)],
+        }).Faults;
+
+        Assert.Equal(["The order names dimension 0 twice."], faults);
+    }
+
+    [Fact]
+    public async Task Refuses_to_group_by_free_text_and_says_which_nature_would()
+    {
+        var fault = Assert.Single(Refusal(await CatalogAsync(), new QueryRequest { View = "v_sales", Dimensions = [new("note")] }).Faults);
+
+        Assert.StartsWith("Column 'note' is free text and cannot group rows. ", fault);
+        Assert.Contains("its nature should be label", fault);
     }
 
     [Fact]

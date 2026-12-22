@@ -204,20 +204,23 @@ internal sealed partial class FacetsTools(FacetsSettings settings, ConnectionSto
 
     // By default every login may read the names of all databases (VIEW ANY DATABASE is granted to
     // public), so sys.databases alone says nothing of access: has_dbaccess says whether the login can
-    // enter the database.
+    // enter the database. It enters master and tempdb whoever it is: the system databases are left out,
+    // by name, since nobody writes views for an agent there.
     private static string ListDatabases(ConnectionEntry entry)
     {
         using var connection = new SqlConnection(entry.BuildConnectionString("master"));
         connection.Open();
 
-        using var command = new SqlCommand("select name from sys.databases where has_dbaccess(name) = 1 order by name;", connection);
+        using var command = new SqlCommand(
+            "select name from sys.databases where has_dbaccess(name) = 1 "
+            + "and name not in (N'master', N'model', N'msdb', N'tempdb') order by name;", connection);
         using var reader = command.ExecuteReader();
 
         var names = new List<string>();
         while (reader.Read())
             names.Add(reader.GetString(0));
 
-        return names.Count == 0 ? "(no database can be opened by this login)" : string.Join('\n', names);
+        return names.Count == 0 ? "(this login can open no database but those of the system)" : string.Join('\n', names);
     }
 
     // The name as the server spells it, or null when the login cannot open such a database.

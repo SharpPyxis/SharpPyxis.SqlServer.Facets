@@ -47,6 +47,27 @@ public sealed class SelectionTests
         Assert.Equal(FacetsTools.NoConnection, await views.WaitAsync(TimeSpan.FromSeconds(1), TestContext.Current.CancellationToken));
     }
 
+    [Fact]
+    public void The_databases_offered_are_not_those_of_the_system()
+    {
+        var offered = ServerOnly().UseConnection(0).Split('\n').Skip(1).ToList();
+
+        Assert.Contains(DemoDatabase.Name, offered);
+        Assert.DoesNotContain(offered, name => name is "master" or "model" or "msdb" or "tempdb");
+    }
+
+    [Fact]
+    public async Task Refreshing_the_catalog_says_who_opens_a_new_column()
+    {
+        var tools = ServerOnly();
+        tools.UseConnection(0, DemoDatabase.Name);
+
+        var report = await tools.RefreshCatalogAsync("tests", TestContext.Current.CancellationToken);
+
+        Assert.Contains("0 added, 0 quarantined", report);
+        Assert.Contains("query refuses it until the designer opens it, under their own login", report);
+    }
+
     // A connection naming the server only: nothing is chosen until use_connection names a database,
     // and choosing one reads the server first.
     private static FacetsTools ServerOnly()

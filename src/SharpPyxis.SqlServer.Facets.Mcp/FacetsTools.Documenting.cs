@@ -142,7 +142,11 @@ internal sealed partial class FacetsTools
                + "column seen for the first time gets its entry, one that disappeared is quarantined with its "
                + "annotations kept, nothing is deleted. Call it when the user says a view was written, changed or "
                + "dropped. Returns the counts.")]
-    public async Task<string> RefreshCatalog(McpServer server, CancellationToken cancellationToken = default)
+    public Task<string> RefreshCatalog(McpServer server, CancellationToken cancellationToken = default) =>
+        RefreshCatalogAsync(Author(server), cancellationToken);
+
+    // Apart from the tool, so that the tests run it without a protocol: the author is given, not read.
+    internal async Task<string> RefreshCatalogAsync(string author, CancellationToken cancellationToken)
     {
         if (await ActiveAsync(cancellationToken) is not { } active)
             return NoConnection;
@@ -151,14 +155,15 @@ internal sealed partial class FacetsTools
         {
             using var connection = new SqlConnection(active.ConnectionString);
             await connection.OpenAsync(cancellationToken);
-            using var command = Procedure(connection, "facets_dict.refresh_catalog", new() { ["@author"] = Author(server) });
+            using var command = Procedure(connection, "facets_dict.refresh_catalog", new() { ["@author"] = author });
             using var reader = await command.ExecuteReaderAsync(cancellationToken);
             await reader.ReadAsync(cancellationToken);
 
             return active.Stamp(
                 $"Views: {reader.GetInt32(1)} present, {reader.GetInt32(0)} added, {reader.GetInt32(2)} quarantined. "
                 + $"Columns: {reader.GetInt32(4)} present, {reader.GetInt32(3)} added, {reader.GetInt32(5)} quarantined. "
-                + "A new view or column has no label and no nature yet: annotate it before it is queried.");
+                + "A new view or column has no label and no nature yet: annotate it. A new column is also export only, and "
+                + "annotating does not change that: query refuses it until the designer opens it, under their own login.");
         }
         catch (SqlException exception)
         {

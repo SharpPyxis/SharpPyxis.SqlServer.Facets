@@ -20,8 +20,11 @@ public sealed record QueryRequest
     /// <summary>The filters, all of which a row must satisfy.</summary>
     public IReadOnlyList<FilterRequest> Filters { get; init; } = [];
 
-    /// <summary>The order of the rows. By default, the first measure descending, or the first dimension ascending.</summary>
-    public OrderRequest? OrderBy { get; init; }
+    /// <summary>
+    /// The order of the rows, each entry breaking the ties the ones before it leave. By default, the first
+    /// measure descending, or the first dimension ascending.
+    /// </summary>
+    public IReadOnlyList<OrderRequest> OrderBy { get; init; } = [];
 
     /// <summary>How many rows at most. Capped by the server, never raised by the request.</summary>
     public int? Top { get; init; }
