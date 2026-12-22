@@ -5,7 +5,7 @@
 Serveur MCP local qui permet à un agent IA d'interroger une base SQL Server à travers des vues qu'il
 agrège, jamais par du SQL à lui : l'agent nomme une vue, des dimensions, des mesures et des filtres,
 le serveur compose le SQL depuis un dictionnaire et l'exécute sous un login dédié. Le résultat revient
-au modèle, ou va dans un fichier du poste que le modèle ne lit pas.
+au modèle, ou va dans un fichier que le modèle ne lit pas.
 
 ## L'idée
 
@@ -32,9 +32,14 @@ et son fichier de connexions.
 ## Où ça tourne
 
 Le serveur MCP est un programme sur le poste de la personne qui dialogue avec l'agent. Le client MCP,
-l'application d'IA, le lance et lui parle par son entrée et sa sortie standard. Le serveur n'ouvre
-aucun port réseau ; sa seule connexion est celle qu'il établit vers l'instance SQL Server, avec le
-login que vous avez déclaré. Rien n'est installé sur l'instance en dehors des deux schémas et du login.
+l'application d'IA, le lance et lui parle par son entrée et sa sortie standard. Par défaut, le serveur
+MCP n'ouvre aucun port réseau ; sa seule connexion est celle qu'il établit vers l'instance SQL Server,
+avec le login que vous avez déclaré. Rien n'est installé sur l'instance en dehors des deux schémas et
+du login.
+
+Le serveur MCP peut aussi tourner derrière une passerelle MCP, sur une machine que ses utilisateurs
+n'ont pas sous la main. Il peut alors [donner ses fichiers par un lien](#des-fichiers-donnés-par-un-lien).
+Il ouvre pour cela un port, que seule cette machine peut atteindre.
 
 ## Ce qui garantit ce que l'agent lit
 
@@ -43,7 +48,7 @@ Deux protections, et une seule fait la garantie.
 La première est le code de ce serveur : aucun outil n'accepte de SQL, et chaque requête est composée
 depuis le dictionnaire, les identifiants pris dedans et les valeurs passées en paramètres. Une colonne
 entre au dictionnaire en export seulement : l'agent voit son nom, jamais ses valeurs, tant que le
-concepteur de la base ne l'a pas ouverte. Ses valeurs peuvent être écrites dans un fichier du poste,
+concepteur de la base ne l'a pas ouverte. Ses valeurs peuvent être écrites dans un fichier exporté,
 jamais rendues au modèle. Une colonne sans nature n'est jamais interrogée.
 
 La seconde est faite des droits du login, et celle-là tient même si le code avait un défaut ou avait
@@ -87,8 +92,9 @@ avec ou sans SchemaMcp ; passez `refresh_catalog` ; et annotez-les, en SQL ou en
 que chacune est.
 
 Enfin, ouvrez les colonnes que l'agent peut interroger. Chaque colonne entre au dictionnaire en export
-seulement, et une colonne que l'agent ne doit pas voir du tout n'a pas sa place dans la vue. Ouvrir
-est votre geste, sous votre propre login :
+seulement, et une annotation n'y change rien. Une colonne ajoutée plus tard à une vue est donc à ouvrir
+elle aussi, après `refresh_catalog`. Une colonne que l'agent ne doit pas voir du tout n'a pas sa place
+dans la vue. Ouvrir est votre geste, sous votre propre login :
 
 ```sql
 update c set is_export_only = 0, modified_at = sysdatetimeoffset(), modified_by = suser_sname()
@@ -114,10 +120,12 @@ export seulement et les droits du login.
 
 ### Mettre à jour
 
-Chaque version ne fonctionne qu'avec son dictionnaire : passez son script de mise à jour et remplacez
-l'exécutable en même temps. Les scripts s'arrêtent, sans rien changer, sur un dictionnaire qui n'est
-pas à la version qu'ils attendent ; chacun tourne dans une seule transaction.
+Une version ne fonctionne qu'avec le dictionnaire qu'elle attend : passez les scripts de mise à jour
+qui vous séparent d'elle et remplacez l'exécutable en même temps. Les scripts s'arrêtent, sans rien
+changer, sur un dictionnaire qui n'est pas à la version qu'ils attendent ; chacun tourne dans une seule
+transaction.
 
+- Depuis la 0.3.0 : remplacez l'exécutable. Le dictionnaire reste tel quel.
 - Depuis la 0.2.0 : passez `Upgrade-0.3.0.sql` une fois, en administrateur. Il ajoute `max_rows` aux
   vues, vide, donc chaque vue garde le défaut du serveur. Les procédures restent telles quelles.
 - Depuis la 0.1.0 : passez `Upgrade-0.2.0.sql`, puis `Create-FacetsDictionaryProcedures.sql`, puis
@@ -126,18 +134,19 @@ pas à la version qu'ils attendent ; chacun tourne dans une seule transaction.
 
 ## Ce que l'agent obtient
 
-Quinze outils. Chaque résultat nomme la base dont il vient.
+Quinze outils, ou quatorze quand les fichiers sont donnés par un lien. Chaque résultat nomme la base
+dont il vient.
 
 | Outil | Ce qu'il fait |
 | --- | --- |
-| `use_connection` | Liste les connexions déclarées, ou en sélectionne une. |
-| `server_info` | L'exécutable, sa version, où sont les connexions et où vont les fichiers, les commandes qui les gèrent. |
+| `use_connection` | Liste les connexions déclarées, ou en sélectionne une. Pour une connexion qui ne nomme qu'un serveur, propose les bases que le login peut ouvrir, sans celles du système. |
+| `server_info` | L'exécutable, sa version, où sont les connexions et où vont les fichiers, les commandes qui les gèrent. Derrière une passerelle, ni chemin ni commande. |
 | `read_domain_note` | Ce que le propriétaire a écrit sur les données dans leur ensemble, et les questions générales avec leurs réponses. |
 | `list_views` | Les vues que l'agent peut interroger, avec ce que chacune est et les questions auxquelles elle répond. |
 | `describe_view` | Les colonnes d'une vue : nature, libellé, description, unité, ce que le serveur permet sur chacune, les valeurs de ses codes, le nombre maximal de lignes d'une requête sur elle, les questions posées dessus. |
-| `query` | Une requête agrégée : une vue, des dimensions, des mesures, des filtres, un tri, un top. Les lignes viennent séparées par des tabulations, les montants dans leur unité et au centime, bornées par la vue. |
-| `use_export_folder` | Choisit le dossier où les fichiers s'écrivent, sous la racine de la connexion, ou liste les dossiers déjà présents. |
-| `query_to_file` | La même demande que `query`, écrite en entier dans un fichier CSV du poste. Le modèle reçoit le chemin, le nombre de lignes et une description du fichier, jamais les lignes. |
+| `query` | Une requête agrégée : une vue, des dimensions, des mesures, des filtres, un tri sur une ou plusieurs colonnes, un top. Les lignes viennent séparées par des tabulations, les montants dans leur unité et au centime, bornées par la vue. |
+| `use_export_folder` | Choisit le dossier où les fichiers s'écrivent, sous la racine de la connexion, ou liste les dossiers déjà présents. Absent quand les fichiers sont donnés par un lien. |
+| `query_to_file` | La même demande que `query`, écrite en entier dans un fichier CSV. Le modèle reçoit le chemin ou le lien, le nombre de lignes et une description du fichier, jamais les lignes. |
 | `refresh_catalog` | Aligne le dictionnaire sur les vues de `facets` : ajoute ce qui est nouveau, met en quarantaine ce qui a disparu, ne supprime rien. |
 | `annotate_view`, `annotate_column`, `annotate_value` | Écrivent ce qu'une vue, une colonne ou une valeur d'un code signifie. Un paramètre omis ne change rien. Elles peuvent cacher une vue ou passer une colonne en export seulement, jamais l'inverse. |
 | `write_domain_note` | Remplace la note sur les données dans leur ensemble. |
@@ -160,6 +169,10 @@ importer dans un autre outil, ou pour un résultat que `query` a coupé à la bo
 colonne en export seulement peut être écrite dans le fichier, en dimension ou en mesure. En filtre,
 elle n'accepte que vide et non vide : sinon, le nombre de lignes rendu dirait si une valeur donnée,
 comme une adresse e-mail, figure dans les données.
+
+Un fichier est un résultat groupé, comme celui de `query`. Pour obtenir une ligne par ligne de la vue,
+l'agent groupe par l'identifiant et par les colonnes à écrire. Leur nature doit permettre de grouper :
+un nom ou une adresse s'annote `label`, car une colonne annotée `text` est refusée en dimension.
 
 ### Où vont les fichiers
 
@@ -217,6 +230,67 @@ requête peut durer dix minutes. Un client qui demande les notifications de prog
 toutes les 5 000 lignes ; qu'il les affiche dépend du client. Un résultat sans ligne n'écrit aucun
 fichier.
 
+## Des fichiers donnés par un lien
+
+Derrière une passerelle MCP, Facets tourne sur une autre machine que celle de l'utilisateur, et le
+chemin d'un fichier de cette machine ne lui sert à rien. Facets peut donner un lien à la place :
+`query_to_file` écrit le fichier là où Facets tourne, et rend une adresse que l'utilisateur ouvre dans
+son navigateur pour le télécharger.
+
+Deux variables d'environnement activent ce mode, et se déclarent ensemble :
+
+- `FACETS_LISTEN_URL`, l'adresse où Facets écoute, par exemple `http://127.0.0.1:5190` ;
+- `FACETS_PUBLIC_URL`, l'adresse par laquelle les fichiers s'atteignent de l'extérieur, par exemple
+  `https://passerelle.example/files/facets`. Facets ne s'en sert que pour composer les liens et pour
+  reconnaître les requêtes qui lui sont destinées.
+
+Le mode vaut pour toute l'instance : chaque export devient un lien, et l'outil `use_export_folder`
+disparaît. Sans ces deux variables, les fichiers vont sur le poste et Facets n'ouvre aucun port.
+
+### Ce que la passerelle prend en charge
+
+Facets n'authentifie personne. Il n'écoute donc que sur la machine où il tourne, et refuse de démarrer
+sur une adresse que d'autres machines pourraient atteindre. La passerelle, ou tout relais HTTP placé
+devant lui, authentifie les personnes et relaie leurs requêtes. Avec les adresses de l'exemple,
+`https://passerelle.example/files/facets/<identifiant>` se relaie vers
+`http://127.0.0.1:5190/<identifiant>`. Le code de réponse et les en-têtes sont à transmettre tels
+quels : ils distinguent un fichier à télécharger d'une page à afficher. L'en-tête `Host` doit porter
+l'une des deux adresses déclarées, sinon Facets refuse la requête.
+
+Le protocole MCP ne passe pas par cette adresse. La passerelle lance l'exécutable et lui parle par son
+entrée et sa sortie standard, comme un client le fait sur un poste.
+
+Chaque lien se termine par un identifiant de 128 bits tiré au hasard, et Facets ne donne aucune liste
+des fichiers. Un lien n'est pas attaché à la personne qui l'a demandé : l'utilisateur peut le
+transmettre à un collègue. Le fichier est donc accessible à toute personne qui a le lien et que la
+passerelle laisse passer. Sur la machine elle-même, les programmes des autres comptes peuvent
+atteindre l'adresse locale, et seul l'identifiant les arrête.
+
+### La vie d'un export
+
+`query_to_file` attend l'export cinq secondes. Un export plus long continue sans l'appel, et l'agent
+reçoit le lien aussitôt. Ouvert trop tôt, le lien affiche une page qui annonce la préparation, puis le
+téléchargement démarre de lui-même. Quand il n'y a pas de fichier à donner, la page dit pourquoi, en
+français ou en anglais selon le navigateur. Trois exports tournent à la fois, et les suivants attendent
+leur tour. Un export en cours s'arrête avec le processus de Facets : le lien annonce alors une
+préparation interrompue, et le fichier est à redemander.
+
+Un fichier est gardé sept jours, puis supprimé. Son lien indique pendant encore trente jours que le
+fichier n'est plus disponible. Les fichiers disposent ensemble de 5 Go. Quand cet espace est plein,
+Facets refuse un nouvel export : effacer un fichier avant son échéance casserait un lien déjà donné.
+`FACETS_PUBLISH_DAYS` et `FACETS_PUBLISH_MAX_GB` changent la durée et l'espace.
+
+Les fichiers sont dans `%LOCALAPPDATA%\SharpPyxis.SqlServer.Facets\published\<port>`, sous le compte
+Windows qui lance Facets. Ils ne sont pas chiffrés. Chaque instance qui publie a besoin de son propre
+port : si le port est déjà pris, elle ne démarre pas et le signale sur sa sortie d'erreur.
+
+### Ce que le modèle reçoit
+
+Le modèle reçoit le lien et la description du fichier, jamais les lignes. Il est instruit de ne pas
+ouvrir le lien, mais cette consigne n'est pas une protection : un agent à qui la passerelle donne accès
+aux fichiers pourrait lire celui-ci. La description n'accompagne pas le fichier, qui se télécharge
+seul.
+
 ## Ce que ça coûte
 
 Au modèle d'IA : une requête rend des lignes séparées par des tabulations avec une ligne d'en-tête,
@@ -230,14 +304,14 @@ directement.
 
 ## Installation
 
-Le serveur MCP est un exécutable unique, `facets-mcp.exe`, d'environ 84 Mo, pour Windows x64. Il
-contient le runtime .NET : rien d'autre n'est à installer sur la machine. `THIRD-PARTY-NOTICES.md`
+Le serveur MCP est un exécutable unique, `facets-mcp.exe`, d'environ 112 Mo, pour Windows x64. Il
+contient les runtimes .NET et ASP.NET Core : rien d'autre n'est à installer sur la machine. `THIRD-PARTY-NOTICES.md`
 liste ce qu'il contient.
 
 ### Depuis une release
 
-Chaque release de ce dépôt publie l'exécutable, un fichier contenant son empreinte SHA-256, et l'avis
-du runtime .NET qu'il contient. Le bloc suivant, exécuté dans PowerShell, télécharge l'exécutable de
+Chaque release de ce dépôt publie l'exécutable, un fichier contenant son empreinte SHA-256, et les avis
+des runtimes qu'il contient. Le bloc suivant, exécuté dans PowerShell, télécharge l'exécutable de
 la dernière release dans `C:\Tools\Facets`, puis vérifie son empreinte. Changez le dossier si vous en
 préférez un autre.
 
@@ -329,14 +403,20 @@ ne trouve pas cet outil, le client n'a pas chargé le serveur MCP.
 Si vous avez déclaré plusieurs connexions, aucune n'est choisie au démarrage. L'agent vous demande
 alors sur quelle base travailler, et il n'en change que lorsque vous le lui demandez.
 
-Quatre variables d'environnement règlent le serveur MCP :
+Huit variables d'environnement règlent le serveur MCP, toutes facultatives. Les quatre dernières ne
+servent qu'à [donner les fichiers par un lien](#des-fichiers-donnés-par-un-lien). Une valeur
+inutilisable empêche le démarrage :
 
 | Variable | Rôle |
 | --- | --- |
-| `FACETS_CONFIG_PATH` | Où est le fichier de connexions. Facultative. |
+| `FACETS_CONFIG_PATH` | Où est le fichier de connexions. |
 | `FACETS_MAX_ROWS` | Le nombre maximal de lignes d'une réponse, 200 par défaut, pour une vue qui ne fixe pas sa propre borne. L'agent ne peut pas le changer. |
 | `CONNECTION_STRING` | Une connexion unique, déclarée sans le fichier. Elle sert là où DPAPI n'existe pas, hors de Windows. Le mot de passe est alors en clair dans la configuration du client, et ses fichiers vont à la racine par défaut. |
-| `FACETS_DESCRIPTION` | Un libellé pour cette connexion unique, en mots. Facultative. |
+| `FACETS_DESCRIPTION` | Un libellé pour cette connexion unique, en mots. |
+| `FACETS_LISTEN_URL` | L'adresse où Facets écoute, en `http` et sur cette machine seulement. Va avec la suivante. |
+| `FACETS_PUBLIC_URL` | L'adresse par laquelle les fichiers s'atteignent, en `http` ou en `https`. |
+| `FACETS_PUBLISH_DAYS` | Combien de jours un fichier est gardé, 7 par défaut. |
+| `FACETS_PUBLISH_MAX_GB` | L'espace que les fichiers peuvent occuper ensemble, en gigaoctets, 5 par défaut. |
 
 ## Tests
 

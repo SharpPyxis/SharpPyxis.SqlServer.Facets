@@ -1,8 +1,9 @@
 # Third-party notices
 
 `facets-mcp.exe`, as published in the releases of this repository, is a self-contained executable: it
-contains the .NET runtime and every library the MCP server depends on. The code of this repository is
-under the MIT license, in `LICENSE`. Each component listed here remains under its own license.
+contains the .NET and ASP.NET Core runtimes, and every library the MCP server depends on. The code of
+this repository is under the MIT license, in `LICENSE`. Each component listed here remains under its own
+license.
 
 ## Microsoft.Data.SqlClient.SNI
 
@@ -11,15 +12,16 @@ that `Microsoft.Data.SqlClient` uses to connect to SQL Server on Windows. This c
 source. It is distributed under the Microsoft Software License Terms reproduced at the end of this
 file, and your use of it is subject to those terms.
 
-## The .NET runtime
+## The runtimes
 
-The executable contains the .NET runtime 10.0.14, under the MIT license reproduced below. The runtime
-carries its own third-party notices, in the file `THIRD-PARTY-NOTICES.TXT` attached to each release
-next to the executable.
+The executable contains the .NET runtime 10.0.16 and the ASP.NET Core runtime 10.0.16, each under the
+MIT license reproduced below. Each one carries its own third-party notices, in a file attached to each
+release next to the executable: `THIRD-PARTY-NOTICES.TXT` for .NET, `THIRD-PARTY-NOTICES.ASPNETCORE.TXT`
+for ASP.NET Core.
 
 ## Libraries
 
-50 packages, with the version the executable contains.
+19 packages, with the version the executable contains.
 
 | Package | Version | License | Copyright |
 | --- | --- | --- | --- |
@@ -29,35 +31,6 @@ next to the executable.
 | `Microsoft.Data.SqlClient.Internal.Logging` | 7.1.1 | MIT | © Microsoft Corporation. All rights reserved. |
 | `Microsoft.Data.SqlClient.SNI.runtime` | 7.1.0 | Microsoft Software License Terms | © Microsoft Corporation. All rights reserved. |
 | `Microsoft.Extensions.AI.Abstractions` | 10.11.0 | MIT | © Microsoft Corporation. All rights reserved. |
-| `Microsoft.Extensions.Caching.Abstractions` | 10.0.14 | MIT | © Microsoft Corporation. All rights reserved. |
-| `Microsoft.Extensions.Caching.Memory` | 9.0.18 | MIT | © Microsoft Corporation. All rights reserved. |
-| `Microsoft.Extensions.Configuration` | 10.0.14 | MIT | © Microsoft Corporation. All rights reserved. |
-| `Microsoft.Extensions.Configuration.Abstractions` | 10.0.14 | MIT | © Microsoft Corporation. All rights reserved. |
-| `Microsoft.Extensions.Configuration.Binder` | 10.0.14 | MIT | © Microsoft Corporation. All rights reserved. |
-| `Microsoft.Extensions.Configuration.CommandLine` | 10.0.14 | MIT | © Microsoft Corporation. All rights reserved. |
-| `Microsoft.Extensions.Configuration.EnvironmentVariables` | 10.0.14 | MIT | © Microsoft Corporation. All rights reserved. |
-| `Microsoft.Extensions.Configuration.FileExtensions` | 10.0.14 | MIT | © Microsoft Corporation. All rights reserved. |
-| `Microsoft.Extensions.Configuration.Json` | 10.0.14 | MIT | © Microsoft Corporation. All rights reserved. |
-| `Microsoft.Extensions.Configuration.UserSecrets` | 10.0.14 | MIT | © Microsoft Corporation. All rights reserved. |
-| `Microsoft.Extensions.DependencyInjection` | 10.0.14 | MIT | © Microsoft Corporation. All rights reserved. |
-| `Microsoft.Extensions.DependencyInjection.Abstractions` | 10.0.14 | MIT | © Microsoft Corporation. All rights reserved. |
-| `Microsoft.Extensions.Diagnostics` | 10.0.14 | MIT | © Microsoft Corporation. All rights reserved. |
-| `Microsoft.Extensions.Diagnostics.Abstractions` | 10.0.14 | MIT | © Microsoft Corporation. All rights reserved. |
-| `Microsoft.Extensions.FileProviders.Abstractions` | 10.0.14 | MIT | © Microsoft Corporation. All rights reserved. |
-| `Microsoft.Extensions.FileProviders.Physical` | 10.0.14 | MIT | © Microsoft Corporation. All rights reserved. |
-| `Microsoft.Extensions.FileSystemGlobbing` | 10.0.14 | MIT | © Microsoft Corporation. All rights reserved. |
-| `Microsoft.Extensions.Hosting` | 10.0.14 | MIT | © Microsoft Corporation. All rights reserved. |
-| `Microsoft.Extensions.Hosting.Abstractions` | 10.0.14 | MIT | © Microsoft Corporation. All rights reserved. |
-| `Microsoft.Extensions.Logging` | 10.0.14 | MIT | © Microsoft Corporation. All rights reserved. |
-| `Microsoft.Extensions.Logging.Abstractions` | 10.0.14 | MIT | © Microsoft Corporation. All rights reserved. |
-| `Microsoft.Extensions.Logging.Configuration` | 10.0.14 | MIT | © Microsoft Corporation. All rights reserved. |
-| `Microsoft.Extensions.Logging.Console` | 10.0.14 | MIT | © Microsoft Corporation. All rights reserved. |
-| `Microsoft.Extensions.Logging.Debug` | 10.0.14 | MIT | © Microsoft Corporation. All rights reserved. |
-| `Microsoft.Extensions.Logging.EventLog` | 10.0.14 | MIT | © Microsoft Corporation. All rights reserved. |
-| `Microsoft.Extensions.Logging.EventSource` | 10.0.14 | MIT | © Microsoft Corporation. All rights reserved. |
-| `Microsoft.Extensions.Options` | 10.0.14 | MIT | © Microsoft Corporation. All rights reserved. |
-| `Microsoft.Extensions.Options.ConfigurationExtensions` | 10.0.14 | MIT | © Microsoft Corporation. All rights reserved. |
-| `Microsoft.Extensions.Primitives` | 10.0.14 | MIT | © Microsoft Corporation. All rights reserved. |
 | `Microsoft.IdentityModel.Abstractions` | 8.16.0 | MIT | © Microsoft Corporation. All rights reserved. |
 | `Microsoft.IdentityModel.JsonWebTokens` | 8.16.0 | MIT | © Microsoft Corporation. All rights reserved. |
 | `Microsoft.IdentityModel.Logging` | 8.16.0 | MIT | © Microsoft Corporation. All rights reserved. |
@@ -68,15 +41,41 @@ next to the executable.
 | `ModelContextProtocol` | 2.4.0 | Apache-2.0 | © Model Context Protocol a Series of LF Projects, LLC. |
 | `ModelContextProtocol.Core` | 2.4.0 | Apache-2.0 | © Model Context Protocol a Series of LF Projects, LLC. |
 | `System.Configuration.ConfigurationManager` | 9.0.18 | MIT | © Microsoft Corporation. All rights reserved. |
-| `System.Diagnostics.EventLog` | 10.0.14 | MIT | © Microsoft Corporation. All rights reserved. |
 | `System.IdentityModel.Tokens.Jwt` | 8.16.0 | MIT | © Microsoft Corporation. All rights reserved. |
 | `System.Security.Cryptography.Pkcs` | 10.0.14 | MIT | © Microsoft Corporation. All rights reserved. |
 | `System.Security.Cryptography.ProtectedData` | 10.0.14 | MIT | © Microsoft Corporation. All rights reserved. |
-| `System.Threading.RateLimiting` | 9.0.18 | MIT | © Microsoft Corporation. All rights reserved. |
 
 ## License texts
 
 ### MIT License — the .NET runtime
+
+```text
+The MIT License (MIT)
+
+Copyright (c) .NET Foundation and Contributors
+
+All rights reserved.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+### MIT License — the ASP.NET Core runtime
 
 ```text
 The MIT License (MIT)

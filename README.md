@@ -5,7 +5,7 @@ English · [Français](README.fr.md)
 Local MCP server that lets an AI agent query a SQL Server database through views it aggregates, and
 never through SQL of its own: the agent names a view, dimensions, measures and filters, the server
 composes the SQL from a dictionary and runs it under a dedicated login. The result goes back to the
-model, or into a file on the workstation that the model does not read.
+model, or into a file that the model does not read.
 
 ## The idea
 
@@ -32,9 +32,13 @@ and its own file of connections.
 ## Where it runs
 
 The MCP server is a program on the workstation of the person who talks to the agent. The MCP client,
-the AI application, starts it and speaks to it over its standard input and output. The server opens
-no network port; its only connection is the one it makes to the SQL Server instance, with the login
-you declared. Nothing is installed on the instance but the two schemas and the login.
+the AI application, starts it and speaks to it over its standard input and output. By default, the MCP
+server opens no network port; its only connection is the one it makes to the SQL Server instance, with
+the login you declared. Nothing is installed on the instance but the two schemas and the login.
+
+The MCP server can also run behind an MCP gateway, on a machine its users do not work on. It can then
+[give its files as links](#files-given-as-links). It opens a port for that, which only that machine can
+reach.
 
 ## What guarantees what the agent reads
 
@@ -43,7 +47,7 @@ Two protections, and only one of them is the guarantee.
 The first is the code of this server: no tool accepts SQL, and every query is composed from the
 dictionary, with the identifiers taken from it and the values passed as parameters. A column enters
 the dictionary export only: the agent sees its name, never its values, until the designer of the
-database opens it. Its values may be written to a file on the workstation, never returned to the
+database opens it. Its values may be written to an exported file, never returned to the
 model. A column without a nature is never queried.
 
 The second is the rights of the login, and that one holds even if the code had a defect or had been
@@ -85,9 +89,10 @@ Then write your views in the schema `facets`, one per question the agent should 
 without SchemaMcp; run `refresh_catalog`; and annotate them, in SQL or by telling the agent what
 each one is.
 
-Last, open the columns the agent may query. Every column enters the dictionary export only, and a
-column the agent must not see at all has no place in the view. Opening is your gesture, under your
-own login:
+Last, open the columns the agent may query. Every column enters the dictionary export only, and
+annotating it does not change that. A column added to a view later has to be opened too, after
+`refresh_catalog`. A column the agent must not see at all has no place in the view. Opening is your
+gesture, under your own login:
 
 ```sql
 update c set is_export_only = 0, modified_at = sysdatetimeoffset(), modified_by = suser_sname()
@@ -113,10 +118,11 @@ rights of the login.
 
 ### Upgrading
 
-Each version only works with its own dictionary: run its upgrade script and replace the executable
-at the same time. The scripts stop, and change nothing, on a dictionary that is not at the version
-they expect; each runs in one transaction.
+A version only works with the dictionary it expects: run the upgrade scripts between yours and that
+one, and replace the executable at the same time. The scripts stop, and change nothing, on a dictionary
+that is not at the version they expect; each runs in one transaction.
 
+- From 0.3.0: replace the executable. The dictionary stays as it is.
 - From 0.2.0: run `Upgrade-0.3.0.sql` once, as an administrator. It adds `max_rows` to the views,
   empty, so every view keeps the default of the server. The procedures stay as they are.
 - From 0.1.0: run `Upgrade-0.2.0.sql`, then `Create-FacetsDictionaryProcedures.sql`, then
@@ -125,18 +131,18 @@ they expect; each runs in one transaction.
 
 ## What the agent gets
 
-Fifteen tools. Every result names the database it comes from.
+Fifteen tools, or fourteen when files are given as links. Every result names the database it comes from.
 
 | Tool | What it does |
 | --- | --- |
-| `use_connection` | Lists the declared connections, or selects one. |
-| `server_info` | The executable, its version, where the connections are and where the files go, the commands that manage them. |
+| `use_connection` | Lists the declared connections, or selects one. For a connection that names a server only, offers the databases the login can open, without those of the system. |
+| `server_info` | The executable, its version, where the connections are and where the files go, the commands that manage them. Behind a gateway, neither paths nor commands. |
 | `read_domain_note` | What the owner wrote about the data as a whole, and the general questions with their answers. |
 | `list_views` | The views the agent may query, with what each one is and the questions it answers. |
 | `describe_view` | The columns of one view: nature, label, description, unit, what the server allows on each, the values of its codes, the most rows a query on it returns, the questions asked about it. |
-| `query` | One aggregated query: a view, dimensions, measures, filters, an order, a top. Rows come tab-separated, amounts in their unit and to the cent, capped by the view. |
-| `use_export_folder` | Chooses the folder where files are written, under the root of the connection, or lists the folders already there. |
-| `query_to_file` | The same request as `query`, written whole to a CSV file on the workstation. The model gets the path, the number of rows and a description of the file, never the rows. |
+| `query` | One aggregated query: a view, dimensions, measures, filters, an order on one or more columns, a top. Rows come tab-separated, amounts in their unit and to the cent, capped by the view. |
+| `use_export_folder` | Chooses the folder where files are written, under the root of the connection, or lists the folders already there. Absent when files are given as links. |
+| `query_to_file` | The same request as `query`, written whole to a CSV file. The model gets the path or the link, the number of rows and a description of the file, never the rows. |
 | `refresh_catalog` | Aligns the dictionary on the views of `facets`: adds what is new, quarantines what is gone, deletes nothing. |
 | `annotate_view`, `annotate_column`, `annotate_value` | Write what a view, a column or a value of a code means. A parameter left out changes nothing. They can hide a view or make a column export only, never the reverse. |
 | `write_domain_note` | Replaces the note about the data as a whole. |
@@ -159,6 +165,10 @@ another tool, or for a result that `query` cut at the cap of the view. An export
 written to the file, as a dimension or a measure. As a filter, it accepts empty and not empty only:
 the number of rows returned would otherwise tell whether a given value, such as an e-mail address, is
 in the data.
+
+A file is a grouped result, like that of `query`. To get one line per row of the view, the agent groups
+by the identifier and by the columns to write. Their nature has to allow grouping: a name or an address
+is annotated `label`, since a column annotated `text` is refused as a dimension.
 
 ### Where the files go
 
@@ -212,6 +222,64 @@ file is written under a temporary name and appears under its own once complete. 
 minutes. A client that asks for progress notifications receives one every 5,000 rows; whether it
 shows them depends on the client. A result without rows writes no file.
 
+## Files given as links
+
+Behind an MCP gateway, Facets runs on another machine than the user's, and the path of a file on that
+machine is of no use to them. Facets can give a link instead: `query_to_file` writes the file where
+Facets runs, and returns an address the user opens in a browser to download it.
+
+Two environment variables turn this mode on, and are declared together:
+
+- `FACETS_LISTEN_URL`, the address Facets listens on, for example `http://127.0.0.1:5190`;
+- `FACETS_PUBLIC_URL`, the address the files are reached under from outside, for example
+  `https://gateway.example/files/facets`. Facets only uses it to compose the links and to recognise the
+  requests meant for it.
+
+The mode applies to the whole instance: every export becomes a link, and the tool `use_export_folder`
+goes away. Without these two variables, files go to the workstation and Facets opens no port.
+
+### What the gateway takes care of
+
+Facets authenticates nobody. It therefore listens only on the machine it runs on, and refuses to start
+on an address other machines could reach. The gateway, or any HTTP relay placed in front of it,
+authenticates people and forwards their requests. With the addresses of the example,
+`https://gateway.example/files/facets/<identifier>` is forwarded to
+`http://127.0.0.1:5190/<identifier>`. The status code and the headers have to be passed on as they are:
+they tell a file to download from a page to display. The `Host` header must hold one of the two
+declared addresses, otherwise Facets refuses the request.
+
+The MCP protocol does not go through this address. The gateway starts the executable and speaks to it
+over its standard input and output, as a client does on a workstation.
+
+Each link ends with a random 128-bit identifier, and Facets gives no list of the files. A link is not
+tied to the person who asked for it: the user can pass it on to a colleague. The file is therefore
+open to anyone who has the link and whom the gateway lets through. On the machine itself, programs of
+other accounts can reach the local address, and only the identifier stops them.
+
+### The life of an export
+
+`query_to_file` waits five seconds for the export. A longer one goes on without the call, and the agent
+receives the link at once. Opened too early, the link shows a page saying that the file is being
+prepared, then the download starts by itself. When there is no file to give, the page says why, in
+French or in English as the browser prefers. Three exports run at a time, and the next ones wait for
+their turn. An export under way stops with the Facets process: its link then says that the preparation
+was interrupted, and the file has to be asked for again.
+
+A file is kept for seven days, then deleted. For thirty more days, its link says that the file is no
+longer available. The files share 5 GB. When that space is full, Facets refuses a new export: deleting
+a file before its time would break a link already given. `FACETS_PUBLISH_DAYS` and
+`FACETS_PUBLISH_MAX_GB` change the duration and the space.
+
+The files are in `%LOCALAPPDATA%\SharpPyxis.SqlServer.Facets\published\<port>`, under the Windows
+account that starts Facets. They are not encrypted. Each instance that publishes needs a port of its
+own: if the port is already taken, it does not start and says so on its error output.
+
+### What the model receives
+
+The model receives the link and the description of the file, never the rows. It is told not to open the
+link, but that instruction is not a protection: an agent that the gateway lets reach the files could
+read this one. The description does not come with the file, which is downloaded alone.
+
 ## What it costs
 
 To the AI model: a query returns tab-separated rows with a header line, at most the cap of the view,
@@ -224,14 +292,14 @@ export reads the whole result, which on a large view takes as long as the same q
 
 ## Installation
 
-The MCP server is a single executable, `facets-mcp.exe`, of about 84 MB, for Windows x64. It contains
-the .NET runtime: nothing else needs to be installed on the machine. `THIRD-PARTY-NOTICES.md` lists
+The MCP server is a single executable, `facets-mcp.exe`, of about 112 MB, for Windows x64. It contains
+the .NET and ASP.NET Core runtimes: nothing else needs to be installed on the machine. `THIRD-PARTY-NOTICES.md` lists
 what it contains.
 
 ### From a release
 
 Each release of this repository publishes the executable, a file holding its SHA-256 fingerprint,
-and the notices of the .NET runtime it contains. The following block, run in PowerShell, downloads
+and the notices of the runtimes it contains. The following block, run in PowerShell, downloads
 the executable of the latest release into `C:\Tools\Facets`, then checks its fingerprint. Change the
 folder if you prefer another one.
 
@@ -321,14 +389,19 @@ not find this tool, the client has not loaded the MCP server.
 If you have declared several connections, none is chosen at startup. The agent then asks you which
 database to work on, and it only switches to another one when you ask it to.
 
-Four environment variables set up the MCP server:
+Eight environment variables set up the MCP server, all optional. The last four only serve to
+[give files as links](#files-given-as-links). An unusable value keeps the server from starting:
 
 | Variable | Role |
 | --- | --- |
-| `FACETS_CONFIG_PATH` | Where the file of connections is. Optional. |
+| `FACETS_CONFIG_PATH` | Where the file of connections is. |
 | `FACETS_MAX_ROWS` | The maximum number of rows in an answer, 200 by default, for a view that sets no cap of its own. The agent cannot change it. |
 | `CONNECTION_STRING` | A single connection, declared without the file. It serves where DPAPI does not exist, outside Windows. The password is then in plain text in the configuration of the client, and its files go to the default root. |
-| `FACETS_DESCRIPTION` | A label for that single connection, in plain words. Optional. |
+| `FACETS_DESCRIPTION` | A label for that single connection, in plain words. |
+| `FACETS_LISTEN_URL` | The address Facets listens on, in `http` and on this machine only. Goes with the next one. |
+| `FACETS_PUBLIC_URL` | The address the files are reached under, in `http` or `https`. |
+| `FACETS_PUBLISH_DAYS` | How many days a file is kept, 7 by default. |
+| `FACETS_PUBLISH_MAX_GB` | The space the files may take all together, in gigabytes, 5 by default. |
 
 ## Tests
 

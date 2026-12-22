@@ -4,6 +4,37 @@ All notable changes to this project are documented in this file. The format foll
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0] - Unreleased
+
+Behind an MCP gateway, `query_to_file` gives a link to download the file, and the export goes on when
+the call ends. Without the two variables that turn this on, files go to the workstation as in 0.3.0.
+
+### Added
+
+- Files given as links, turned on by `FACETS_LISTEN_URL` and `FACETS_PUBLIC_URL` together.
+  `query_to_file` waits five seconds, then returns the link: a longer export goes on without the call,
+  and its link says where it stands. The server listens on its own machine only and authenticates
+  nobody: that is for the gateway in front of it. In this mode, `use_export_folder` is not offered, and
+  no result gives a path of the machine.
+- A file given as a link is kept for 7 days, and the files share 5 GB, past which a new export is
+  refused. `FACETS_PUBLISH_DAYS` and `FACETS_PUBLISH_MAX_GB` change both.
+
+### Changed
+
+- `orderBy`, in `query` and `query_to_file`, takes a list: each entry breaks the ties the ones before it
+  leave. **A call that gives a single order outside a list is refused**, and the message says that an
+  array is expected.
+- In `orderBy`, a target that is neither `dimension` nor `measure` is refused. It used to order by a
+  dimension without saying so.
+- `refresh_catalog` says that a new column is export only, and that annotating it does not open it.
+- The refusal to group by a free text column says which nature allows it.
+- `use_connection` no longer offers the system databases of a server.
+- The executable contains the ASP.NET Core runtime, and grows from 84 to 112 MB.
+
+### Upgrading from 0.3.0
+
+Replace the executable. The dictionary stays as it is.
+
 ## [0.3.0] - 2026-11-07
 
 The result of a query can go into a file on the workstation, whole, and each view sets how many rows a

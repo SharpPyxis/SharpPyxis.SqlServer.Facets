@@ -6,8 +6,8 @@ Run it after publishing the self-contained executable, so that the files it read
     py -3 -B tools/generate-notices.py
 
 The packages come from the restore of that publish (obj/project.assets.json), their licenses and
-copyrights from their nuspecs in the NuGet cache, and the runtime version from the published deps.json.
-License texts are copied from files, never retyped: the MIT text from the license of the .NET runtime,
+copyrights from their nuspecs in the NuGet cache, and the runtime versions from the published deps.json.
+License texts are copied from files, never retyped: the MIT texts from the licenses of the two runtimes,
 the Apache-2.0 text from tools/licenses, the terms of Microsoft.Data.SqlClient.SNI from its package.
 
 The notices describe one published executable: rerun this in the commit that changes a dependency.
@@ -57,9 +57,11 @@ packages.sort(key=lambda row: row[0].lower())
 
 deps = read(os.path.join(PUBLISHED, "facets-mcp.deps.json"))
 runtime = re.search(r'"runtimepack\.Microsoft\.NETCore\.App\.Runtime\.win-x64/([^"]+)"', deps).group(1)
+aspnet = re.search(r'"runtimepack\.Microsoft\.AspNetCore\.App\.Runtime\.win-x64/([^"]+)"', deps).group(1)
 sni_version = next(version for name, version, _, _ in packages if name == SNI)
 
 runtime_license = read(find(folders, os.path.join("microsoft.netcore.app.runtime.win-x64", runtime, "LICENSE.TXT"))).strip()
+aspnet_license = read(find(folders, os.path.join("microsoft.aspnetcore.app.runtime.win-x64", aspnet, "LICENSE.txt"))).strip()
 mit_body = runtime_license[runtime_license.index("Permission is hereby granted"):]
 apache = read(os.path.join(ROOT, "tools", "licenses", "Apache-2.0.txt")).rstrip()
 sni_terms = read(find(folders, os.path.join(SNI.lower(), sni_version, "LICENSE.txt"))).strip()
@@ -69,8 +71,9 @@ rows = "\n".join(f"| `{name}` | {version} | {license_name} | {holder} |" for nam
 text = f"""# Third-party notices
 
 `facets-mcp.exe`, as published in the releases of this repository, is a self-contained executable: it
-contains the .NET runtime and every library the MCP server depends on. The code of this repository is
-under the MIT license, in `LICENSE`. Each component listed here remains under its own license.
+contains the .NET and ASP.NET Core runtimes, and every library the MCP server depends on. The code of
+this repository is under the MIT license, in `LICENSE`. Each component listed here remains under its own
+license.
 
 ## Microsoft.Data.SqlClient.SNI
 
@@ -79,11 +82,12 @@ that `Microsoft.Data.SqlClient` uses to connect to SQL Server on Windows. This c
 source. It is distributed under the Microsoft Software License Terms reproduced at the end of this
 file, and your use of it is subject to those terms.
 
-## The .NET runtime
+## The runtimes
 
-The executable contains the .NET runtime {runtime}, under the MIT license reproduced below. The runtime
-carries its own third-party notices, in the file `THIRD-PARTY-NOTICES.TXT` attached to each release
-next to the executable.
+The executable contains the .NET runtime {runtime} and the ASP.NET Core runtime {aspnet}, each under the
+MIT license reproduced below. Each one carries its own third-party notices, in a file attached to each
+release next to the executable: `THIRD-PARTY-NOTICES.TXT` for .NET, `THIRD-PARTY-NOTICES.ASPNETCORE.TXT`
+for ASP.NET Core.
 
 ## Libraries
 
@@ -99,6 +103,12 @@ next to the executable.
 
 ```text
 {runtime_license}
+```
+
+### MIT License — the ASP.NET Core runtime
+
+```text
+{aspnet_license}
 ```
 
 ### MIT License — the packages above under MIT
@@ -125,4 +135,4 @@ Copyright (c) Microsoft Corporation.
 with open(os.path.join(ROOT, "THIRD-PARTY-NOTICES.md"), "wb") as handle:
     handle.write(text.encode("utf-8"))
 
-print(f"{len(packages)} packages, SNI {sni_version}, runtime {runtime}, {len(text)} characters")
+print(f"{len(packages)} packages, SNI {sni_version}, runtime {runtime}, ASP.NET Core {aspnet}, {len(text)} characters")
