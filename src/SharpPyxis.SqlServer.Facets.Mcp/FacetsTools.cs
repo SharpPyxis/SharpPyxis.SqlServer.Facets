@@ -84,20 +84,27 @@ internal sealed partial class FacetsTools(FacetsSettings settings, ConnectionSto
     /// instances of this server shows the model one set of tools per target, and the description is
     /// what tells them apart.
     /// </summary>
+    /// <remarks>
+    /// A server that publishes its exports has no working folder to choose: it would be one state shared by
+    /// everyone it serves, and name a place none of them can open.
+    /// </remarks>
     public IEnumerable<McpServerTool> CreateTools() =>
     [
         CreateTool(nameof(UseConnection)), CreateTool(nameof(ServerInfo)),
         CreateTool(nameof(ReadDomainNote)), CreateTool(nameof(ListViews)), CreateTool(nameof(DescribeView)),
-        CreateTool(nameof(Query)), CreateTool(nameof(UseExportFolder)), CreateTool(nameof(QueryToFile)),
+        CreateTool(nameof(Query)),
+        .. settings.Publication is null
+            ? (IEnumerable<McpServerTool>)[CreateTool(nameof(UseExportFolder)), CreateTool(nameof(QueryToFile))]
+            : [CreateTool(nameof(QueryToFile), PublishedDescription)],
         CreateTool(nameof(RefreshCatalog)), CreateTool(nameof(AnnotateView)), CreateTool(nameof(AnnotateColumn)),
         CreateTool(nameof(AnnotateValue)), CreateTool(nameof(WriteDomainNote)),
         CreateTool(nameof(AskQuestion)), CreateTool(nameof(AnswerQuestion)),
     ];
 
-    private McpServerTool CreateTool(string methodName)
+    private McpServerTool CreateTool(string methodName, string? replacing = null)
     {
         var method = typeof(FacetsTools).GetMethod(methodName)!;
-        var description = method.GetCustomAttribute<DescriptionAttribute>()!.Description;
+        var description = replacing ?? method.GetCustomAttribute<DescriptionAttribute>()!.Description;
 
         // A description is fixed when the tool is built, so it cannot name a target that changes.
         // What names the target is every result, which is also what makes a wrong one visible.
@@ -253,7 +260,7 @@ internal sealed partial class FacetsTools(FacetsSettings settings, ConnectionSto
             Connections: {connections}
             Rows returned by a query, at most: {settings.MaxRows} (FACETS_MAX_ROWS), unless the view sets its own
             Selected connection: {selected}
-            Exports of the selected connection: {(_active is { } current ? current.ExportPath : "none, no connection is selected")}
+            Exports of the selected connection: {ExportsGoTo()}
 
             Connections are managed from a console, as "{Environment.ProcessPath}" followed by:
             {Configurator.Commands}
@@ -262,6 +269,10 @@ internal sealed partial class FacetsTools(FacetsSettings settings, ConnectionSto
             the tool descriptions is read when the client starts the server.
             """.Replace("\r\n", "\n");
     }
+
+    private string ExportsGoTo() => settings.Publication is { } publication
+        ? $"given as links under {publication.PublicUrl}"
+        : _active is { } current ? current.ExportPath : "none, no connection is selected";
 
     /// <summary>The connection the tools work against, and what every result says about it.</summary>
     private sealed record ActiveConnection(ConnectionEntry Entry, string Database)

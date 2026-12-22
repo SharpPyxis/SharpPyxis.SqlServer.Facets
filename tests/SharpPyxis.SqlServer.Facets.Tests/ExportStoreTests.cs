@@ -68,12 +68,12 @@ public sealed class ExportStoreTests : IDisposable
         using var empty = Store().Begin(FileName);
         empty.Complete(0);
         using var failed = Store().Begin(FileName);
-        failed.Fail("The database did not answer in time.");
+        failed.Fail(ExportFailure.Timeout);
 
         Assert.Equal(ExportState.Empty, Store().Find(empty.Id)!.State);
         var seen = Store().Find(failed.Id)!;
         Assert.Equal(ExportState.Failed, seen.State);
-        Assert.Equal("The database did not answer in time.", seen.Reason);
+        Assert.Equal(ExportFailure.Timeout, seen.Failure);
         Assert.Null(seen.ExpiresAt);
     }
 
@@ -106,9 +106,9 @@ public sealed class ExportStoreTests : IDisposable
         Assert.Throws<InvalidOperationException>(() => export.Complete(3));
         Assert.Equal(ExportState.Running, Store().Find(export.Id)!.State);
 
-        export.Fail("First.");
-        Assert.Throws<IOException>(() => export.Fail("Second."));
-        Assert.Equal("First.", Store().Find(export.Id)!.Reason);
+        export.Fail(ExportFailure.Database);
+        Assert.Throws<IOException>(() => export.Fail(ExportFailure.Storage));
+        Assert.Equal(ExportFailure.Database, Store().Find(export.Id)!.Failure);
     }
 
     [Fact]

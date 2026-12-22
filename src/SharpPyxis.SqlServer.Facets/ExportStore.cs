@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace SharpPyxis.SqlServer.Facets;
 
@@ -15,7 +16,7 @@ public enum ExportState
     /// <summary>The query matched no row: there is no file, and none will come.</summary>
     Empty,
 
-    /// <summary>The export ended on an error, which <see cref="StoredExport.Reason"/> tells.</summary>
+    /// <summary>The export ended on an error, whose kind <see cref="StoredExport.Failure"/> tells.</summary>
     Failed,
 
     /// <summary>The process that was writing it stopped before the end.</summary>
@@ -26,11 +27,31 @@ public enum ExportState
 }
 
 /// <summary>
+/// What ended an export in error. A kind rather than a sentence: the agent and the person who opens the
+/// address do not read the same words, and a message of SQL Server names objects neither should see.
+/// </summary>
+[JsonConverter(typeof(JsonStringEnumConverter<ExportFailure>))]
+public enum ExportFailure
+{
+    /// <summary>The query ran longer than it may.</summary>
+    Timeout,
+
+    /// <summary>The database could not be reached, or refused the query.</summary>
+    Database,
+
+    /// <summary>The file could not be written.</summary>
+    Storage,
+
+    /// <summary>Anything else: the log of the server says what.</summary>
+    Unexpected,
+}
+
+/// <summary>
 /// An export as the disk tells it. <paramref name="FileName"/> is the name the file is given to the
 /// person under; <paramref name="FilePath"/> is where it lies, which nobody outside the server is told.
 /// </summary>
 public sealed record StoredExport(
-    string Id, string FileName, DateTimeOffset StartedAt, ExportState State, long Rows, string? Reason,
+    string Id, string FileName, DateTimeOffset StartedAt, ExportState State, long Rows, ExportFailure? Failure,
     DateTimeOffset? ExpiresAt, string FilePath);
 
 /// <summary>
@@ -108,7 +129,7 @@ public sealed class ExportStore(string root, TimeSpan retention, TimeProvider? c
                 return Tell(ExportState.Interrupted);
         }
 
-        if (outcome.Reason is not null)
+        if (outcome.Failure is not null)
             return Tell(ExportState.Failed);
         if (outcome.Rows == 0)
             return Tell(ExportState.Empty);
@@ -118,7 +139,7 @@ public sealed class ExportStore(string root, TimeSpan retention, TimeProvider? c
             : ExportState.Expired);
 
         StoredExport Tell(ExportState state) => new(
-            id, request.FileName, request.StartedAt, state, outcome?.Rows ?? 0, outcome?.Reason, outcome?.ExpiresAt,
+            id, request.FileName, request.StartedAt, state, outcome?.Rows ?? 0, outcome?.Failure, outcome?.ExpiresAt,
             Path.Combine(folder, ExportFiles.Data));
     }
 }
@@ -159,21 +180,17 @@ public sealed class ExportInProgress : IDisposable
         if (rows > 0 && !File.Exists(FilePath))
             throw new InvalidOperationException("The export has rows and no file: write it to FilePath first.");
 
-        End(rows, reason: null);
+        End(rows, failure: null);
     }
 
-    /// <summary>Ends the export on an error. The reason is read by a person, who may not be the one who asked.</summary>
-    public void Fail(string reason)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(reason);
-        End(rows: 0, reason);
-    }
+    /// <summary>Ends the export on an error.</summary>
+    public void Fail(ExportFailure failure) => End(rows: 0, failure);
 
-    private void End(long rows, string? reason)
+    private void End(long rows, ExportFailure? failure)
     {
         ExportFiles.WriteOnce(
             Path.Combine(_folder, ExportFiles.Outcome),
-            new ExportOutcome(rows, reason, rows > 0 ? _clock.GetUtcNow() + _retention : null));
+            new ExportOutcome(rows, failure, rows > 0 ? _clock.GetUtcNow() + _retention : null));
         _hold.Dispose();
     }
 
@@ -184,7 +201,7 @@ public sealed class ExportInProgress : IDisposable
 internal sealed record ExportRequest(string FileName, DateTimeOffset StartedAt);
 
 // The expiry is written rather than computed: changing how long files are kept moves no link already given.
-internal sealed record ExportOutcome(long Rows, string? Reason, DateTimeOffset? ExpiresAt);
+internal sealed record ExportOutcome(long Rows, ExportFailure? Failure, DateTimeOffset? ExpiresAt);
 
 /// <summary>The files of one export, and how they are written and read by several processes at once.</summary>
 internal static class ExportFiles

@@ -9,6 +9,9 @@ namespace SharpPyxis.SqlServer.Facets.Mcp;
 /// </summary>
 internal sealed record FacetsSettings(int MaxRows, string ConfigPath, ConnectionEntry? EnvironmentConnection)
 {
+    /// <summary>How exports are published, or null when they are files of this workstation.</summary>
+    public PublicationSettings? Publication { get; init; }
+
     /// <summary>How many rows a query returns at most when nothing else caps it.</summary>
     public const int DefaultMaxRows = 200;
 
@@ -58,4 +61,23 @@ internal sealed record FacetsSettings(int MaxRows, string ConfigPath, Connection
             TrustServerCertificate = builder.TrustServerCertificate,
         };
     }
+}
+
+/// <summary>
+/// Exports given as links: the address people reach this server's files under, and the folder they are
+/// kept in. The address is only ever used to compose links; who relays it is not this server's business.
+/// </summary>
+internal sealed record PublicationSettings(Uri PublicUrl, string Root)
+{
+    /// <summary>How long a file is kept once written.</summary>
+    public TimeSpan Retention { get; init; } = ExportStore.DefaultRetention;
+
+    /// <summary>
+    /// How long a call waits for its export before giving the link alone: enough for a quick one to be
+    /// told with its number of rows, or its error, and well under what any agent waits for.
+    /// </summary>
+    public TimeSpan Grace { get; init; } = TimeSpan.FromSeconds(5);
+
+    /// <summary>The link to an export.</summary>
+    public string LinkTo(string id) => $"{PublicUrl.AbsoluteUri.TrimEnd('/')}/{id}";
 }

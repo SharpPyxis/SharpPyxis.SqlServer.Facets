@@ -1,0 +1,200 @@
+using System.Diagnostics;
+using System.Text.RegularExpressions;
+using Microsoft.Data.SqlClient;
+using SharpPyxis.SqlServer.Facets.Mcp;
+
+namespace SharpPyxis.SqlServer.Facets.Tests;
+
+/// <summary>
+/// A server with a public address gives a link instead of a path, before the file is ready when the query
+/// is slow, and the export goes on when the call is given up. A lock on the table makes a query as slow
+/// as a test needs.
+/// </summary>
+[Collection(DemoDatabaseCollection.Name)]
+public sealed partial class PublishedExportTests(DemoDatabase database) : IDisposable
+{
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "SharpPyxis.SqlServer.Facets.Tests", $"published-{Guid.NewGuid():N}");
+
+    [Fact]
+    public async Task A_quick_export_is_ready_with_its_rows_and_tells_no_path()
+    {
+        var answer = await ExportAsync(Tools(), "v_customers", "name", "email");
+
+        Assert.Matches(@"Ready: https://gateway\.example/files/facets/[0-9a-f]{32}\n5 rows, kept until \d{4}-\d{2}-\d{2} \d{2}:\d{2}\.", answer);
+        Assert.DoesNotContain(_root, answer);
+        Assert.DoesNotContain("\"folder\"", answer);
+        Assert.DoesNotContain("@verdon.example", answer);
+
+        var export = Find(answer);
+        Assert.Equal(ExportState.Ready, export.State);
+        Assert.Matches(@"^\d{4}-\d{2}-\d{2}_\d{2}-\d{2}_Customers\.csv$", export.FileName);
+        Assert.Contains("contact@verdon.example", await File.ReadAllTextAsync(export.FilePath, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task A_slow_export_gives_its_link_first_and_ends_later()
+    {
+        using var blocked = Block();
+        var answer = await ExportAsync(Tools(TimeSpan.FromMilliseconds(200)), "v_customers", "name");
+
+        Assert.Contains("In preparation: https://gateway.example/files/facets/", answer);
+        Assert.DoesNotContain("\"rows\"", answer);
+        Assert.Equal(ExportState.Running, Find(answer).State);
+
+        blocked.Dispose();
+        Assert.Equal(ExportState.Ready, (await EndedAsync(Id(answer))).State);
+    }
+
+    [Fact]
+    public async Task An_export_goes_on_when_its_call_is_cancelled()
+    {
+        using var blocked = Block();
+        using var call = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        var asked = ExportAsync(Tools(TimeSpan.FromMinutes(1)), "v_customers", call.Token, "name");
+        while (!Directory.Exists(_root) || Directory.GetDirectories(_root).Length == 0)
+            await Task.Delay(20, TestContext.Current.CancellationToken);
+
+        await call.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => asked);
+        var id = Path.GetFileName(Assert.Single(Directory.GetDirectories(_root)));
+        Assert.Equal(ExportState.Running, Store().Find(id)!.State);
+
+        blocked.Dispose();
+        var export = await EndedAsync(id);
+        Assert.Equal(ExportState.Ready, export.State);
+        Assert.Equal(5, export.Rows);
+    }
+
+    [Fact]
+    public async Task An_export_without_rows_or_in_error_gives_no_link()
+    {
+        var none = await Tools().QueryToFileAsync(
+            "v_customers", "Nobody", [new() { Column = "name" }], null,
+            [new() { Column = "city", Operator = "equals", Values = ["Nowhere"] }], null, null, "tests", null, TestContext.Current.CancellationToken);
+        Assert.EndsWith("No row matches the request: there is no file, and no link to give.", none);
+
+        var catalog = await CatalogAsync();
+        var broken = SqlComposer.ComposeForFile(catalog, new QueryRequest { View = "v_customers", Dimensions = [new("name")] }) with
+        {
+            Sql = "select 1 / 0 as [name];",
+        };
+        var errors = new List<Exception>();
+        var run = new ExportRunner(Store(), (_, exception) => errors.Add(exception)).Start(database.ConnectionString, broken, "Broken.csv");
+        await run.Ended;
+
+        Assert.Equal(ExportFailure.Database, Store().Find(run.Id)!.Failure);
+        Assert.IsType<SqlException>(Assert.Single(errors));
+    }
+
+    [Fact]
+    public async Task More_exports_than_slots_wait_for_one_and_all_end()
+    {
+        var query = SqlComposer.ComposeForFile(await CatalogAsync(), new QueryRequest { View = "v_customers", Dimensions = [new("name")] });
+        var runner = new ExportRunner(Store());
+        using var blocked = Block();
+
+        var runs = Enumerable.Range(0, ExportRunner.MaxRunning + 2)
+            .Select(_ => runner.Start(database.ConnectionString, query, "Customers.csv")).ToList();
+        await WaitUntilAsync(() => Waiting() == ExportRunner.MaxRunning);
+        await Task.Delay(300, TestContext.Current.CancellationToken);
+
+        Assert.Equal(ExportRunner.MaxRunning, Waiting());
+        Assert.All(runs, run => Assert.Equal(ExportState.Running, Store().Find(run.Id)!.State));
+
+        blocked.Dispose();
+        await Task.WhenAll(runs.Select(run => run.Ended)).WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        Assert.All(runs, run => Assert.Equal(ExportState.Ready, Store().Find(run.Id)!.State));
+    }
+
+    [Fact]
+    public void A_server_that_publishes_offers_no_folder_and_speaks_of_a_link()
+    {
+        var published = Tools().CreateTools().Select(tool => tool.ProtocolTool).ToList();
+        var local = Tools(publishes: false).CreateTools().Select(tool => tool.ProtocolTool).ToList();
+
+        Assert.DoesNotContain(published, tool => tool.Name == "use_export_folder");
+        Assert.Contains(local, tool => tool.Name == "use_export_folder");
+        Assert.Equal(local.Count - 1, published.Count);
+
+        var description = published.Single(tool => tool.Name == "query_to_file").Description!;
+        Assert.Contains("downloads from a link", description);
+        Assert.DoesNotContain("this machine", description);
+        Assert.Contains("on this machine", local.Single(tool => tool.Name == "query_to_file").Description!);
+        Assert.Contains("given as links under https://gateway.example/files/facets", Tools().ServerInfo());
+    }
+
+    private static Task<string> ExportAsync(FacetsTools tools, string view, params string[] columns) =>
+        ExportAsync(tools, view, TestContext.Current.CancellationToken, columns);
+
+    private static Task<string> ExportAsync(FacetsTools tools, string view, CancellationToken cancellationToken, params string[] columns) =>
+        tools.QueryToFileAsync(
+            view, "Customers", [.. columns.Select(column => new QueryDimension { Column = column })], null, null, null, null,
+            "tests", null, cancellationToken);
+
+    private FacetsTools Tools(TimeSpan? grace = null, bool publishes = true)
+    {
+        var entry = new ConnectionEntry { Id = 0, Server = DemoDatabase.Server, Database = DemoDatabase.Name, TrustServerCertificate = true };
+        var publication = new PublicationSettings(new Uri("https://gateway.example/files/facets"), _root) { Grace = grace ?? TimeSpan.FromSeconds(20) };
+        var settings = new FacetsSettings(FacetsSettings.DefaultMaxRows, UnusedConfigPath, entry) { Publication = publishes ? publication : null };
+        return new FacetsTools(settings, new ConnectionStore(UnusedConfigPath));
+    }
+
+    private ExportStore Store() => new(_root, ExportStore.DefaultRetention);
+
+    private static string Id(string answer) => Identifier().Match(answer).Value;
+
+    private StoredExport Find(string answer) => Store().Find(Id(answer))!;
+
+    private async Task<StoredExport> EndedAsync(string id)
+    {
+        await WaitUntilAsync(() => Store().Find(id)!.State != ExportState.Running);
+        return Store().Find(id)!;
+    }
+
+    private static async Task WaitUntilAsync(Func<bool> condition)
+    {
+        var waited = Stopwatch.StartNew();
+        while (!condition())
+        {
+            Assert.True(waited.Elapsed < TimeSpan.FromSeconds(10), "Waited 10 seconds.");
+            await Task.Delay(20, TestContext.Current.CancellationToken);
+        }
+    }
+
+    private async Task<Catalog> CatalogAsync()
+    {
+        using var connection = database.Open();
+        return await CatalogReader.ReadAsync(connection, TestContext.Current.CancellationToken);
+    }
+
+    // Holds the customers until disposed. Out of the pool, which would keep the connection open, and the
+    // transaction with it, until someone takes it again.
+    private SqlConnection Block()
+    {
+        var connection = new SqlConnection(new SqlConnectionStringBuilder(database.ConnectionString) { Pooling = false }.ConnectionString);
+        connection.Open();
+        using var command = new SqlCommand("begin transaction; select count(*) from shop.customers with (tablockx, holdlock);", connection);
+        command.ExecuteScalar();
+        return connection;
+    }
+
+    private int Waiting()
+    {
+        using var connection = database.Open();
+        using var command = new SqlCommand(
+            "select count(*) from sys.dm_exec_requests where database_id = db_id() and blocking_session_id <> 0;", connection);
+        return (int)command.ExecuteScalar();
+    }
+
+    public void Dispose()
+    {
+        if (Directory.Exists(_root))
+            Directory.Delete(_root, recursive: true);
+    }
+
+    [GeneratedRegex("[0-9a-f]{32}")]
+    private static partial Regex Identifier();
+
+    private static readonly string UnusedConfigPath =
+        Path.Combine(Path.GetTempPath(), "SharpPyxis.SqlServer.Facets.Tests", "connections.dat");
+}
