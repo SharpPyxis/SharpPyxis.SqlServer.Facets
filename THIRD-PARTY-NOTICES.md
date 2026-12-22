@@ -7,7 +7,7 @@ license.
 
 ## Microsoft.Data.SqlClient.SNI
 
-The executable contains `Microsoft.Data.SqlClient.SNI.runtime` 7.1.0, the native library
+The executable contains `Microsoft.Data.SqlClient.SNI.runtime` 7.1.2, the native library
 that `Microsoft.Data.SqlClient` uses to connect to SQL Server on Windows. This component is not open
 source. It is distributed under the Microsoft Software License Terms reproduced at the end of this
 file, and your use of it is subject to those terms.
@@ -25,11 +25,11 @@ for ASP.NET Core.
 
 | Package | Version | License | Copyright |
 | --- | --- | --- | --- |
-| `Microsoft.Bcl.Cryptography` | 9.0.18 | MIT | © Microsoft Corporation. All rights reserved. |
-| `Microsoft.Data.SqlClient` | 7.1.1 | MIT | © Microsoft Corporation. All rights reserved. |
-| `Microsoft.Data.SqlClient.Extensions.Abstractions` | 7.1.1 | MIT | © Microsoft Corporation. All rights reserved. |
-| `Microsoft.Data.SqlClient.Internal.Logging` | 7.1.1 | MIT | © Microsoft Corporation. All rights reserved. |
-| `Microsoft.Data.SqlClient.SNI.runtime` | 7.1.0 | Microsoft Software License Terms | © Microsoft Corporation. All rights reserved. |
+| `Microsoft.Bcl.Cryptography` | 9.0.21 | MIT | © Microsoft Corporation. All rights reserved. |
+| `Microsoft.Data.SqlClient` | 7.1.2 | MIT | © Microsoft Corporation. All rights reserved. |
+| `Microsoft.Data.SqlClient.Extensions.Abstractions` | 7.1.2 | MIT | © Microsoft Corporation. All rights reserved. |
+| `Microsoft.Data.SqlClient.Internal.Logging` | 7.1.2 | MIT | © Microsoft Corporation. All rights reserved. |
+| `Microsoft.Data.SqlClient.SNI.runtime` | 7.1.2 | Microsoft Software License Terms | © Microsoft Corporation. All rights reserved. |
 | `Microsoft.Extensions.AI.Abstractions` | 10.11.0 | MIT | © Microsoft Corporation. All rights reserved. |
 | `Microsoft.IdentityModel.Abstractions` | 8.16.0 | MIT | © Microsoft Corporation. All rights reserved. |
 | `Microsoft.IdentityModel.JsonWebTokens` | 8.16.0 | MIT | © Microsoft Corporation. All rights reserved. |
@@ -38,12 +38,12 @@ for ASP.NET Core.
 | `Microsoft.IdentityModel.Protocols.OpenIdConnect` | 8.16.0 | MIT | © Microsoft Corporation. All rights reserved. |
 | `Microsoft.IdentityModel.Tokens` | 8.16.0 | MIT | © Microsoft Corporation. All rights reserved. |
 | `Microsoft.SqlServer.Server` | 1.0.0 | MIT | © Microsoft Corporation. All rights reserved. |
-| `ModelContextProtocol` | 2.4.0 | Apache-2.0 | © Model Context Protocol a Series of LF Projects, LLC. |
-| `ModelContextProtocol.Core` | 2.4.0 | Apache-2.0 | © Model Context Protocol a Series of LF Projects, LLC. |
-| `System.Configuration.ConfigurationManager` | 9.0.18 | MIT | © Microsoft Corporation. All rights reserved. |
+| `ModelContextProtocol` | 2.4.1 | Apache-2.0 | © Model Context Protocol a Series of LF Projects, LLC. |
+| `ModelContextProtocol.Core` | 2.4.1 | Apache-2.0 | © Model Context Protocol a Series of LF Projects, LLC. |
+| `System.Configuration.ConfigurationManager` | 9.0.21 | MIT | © Microsoft Corporation. All rights reserved. |
 | `System.IdentityModel.Tokens.Jwt` | 8.16.0 | MIT | © Microsoft Corporation. All rights reserved. |
-| `System.Security.Cryptography.Pkcs` | 10.0.14 | MIT | © Microsoft Corporation. All rights reserved. |
-| `System.Security.Cryptography.ProtectedData` | 10.0.14 | MIT | © Microsoft Corporation. All rights reserved. |
+| `System.Security.Cryptography.Pkcs` | 9.0.21 | MIT | © Microsoft Corporation. All rights reserved. |
+| `System.Security.Cryptography.ProtectedData` | 10.0.16 | MIT | © Microsoft Corporation. All rights reserved. |
 
 ## License texts
 
