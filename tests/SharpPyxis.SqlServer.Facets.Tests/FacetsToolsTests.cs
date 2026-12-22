@@ -25,6 +25,11 @@ public sealed class FacetsToolsTests
         Assert.Null(FacetsTools.Parse(FacetsTools.Aggregations, "total", "aggregation", faults));
 
         Assert.Equal(["'total' is not a known aggregation: use sum, avg, min, max, count, count distinct."], faults);
+
+        // An order on a misspelled target would sort by something else and say nothing.
+        faults.Clear();
+        Assert.Null(FacetsTools.Parse(FacetsTools.OrderTargets, "measures", "order target", faults));
+        Assert.Equal(["'measures' is not a known order target: use dimension, measure."], faults);
     }
 
     [Fact]

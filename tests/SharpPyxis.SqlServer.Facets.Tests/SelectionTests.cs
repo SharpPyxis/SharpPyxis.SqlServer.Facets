@@ -68,6 +68,18 @@ public sealed class SelectionTests
         Assert.Contains("query refuses it until the designer opens it, under their own login", report);
     }
 
+    [Fact]
+    public async Task An_order_that_names_neither_a_dimension_nor_a_measure_is_refused()
+    {
+        var tools = ServerOnly();
+        tools.UseConnection(0, DemoDatabase.Name);
+
+        var answer = await tools.Query("v_sales", dimensions: [new() { Column = "status" }], orderBy: [new() { By = "measures" }],
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Contains("Refused: 'measures' is not a known order target", answer);
+    }
+
     // A connection naming the server only: nothing is chosen until use_connection names a database,
     // and choosing one reads the server first.
     private static FacetsTools ServerOnly()

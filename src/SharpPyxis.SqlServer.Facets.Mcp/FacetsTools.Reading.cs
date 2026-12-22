@@ -14,7 +14,7 @@ internal sealed partial class FacetsTools
         "No database is chosen yet, so this call did nothing. Call use_connection to see the connections; "
         + "when there are several, ask the user which one to work on.";
 
-    /// <summary>The names of the levels, aggregations and operators as the tools take them.</summary>
+    /// <summary>The names of the levels, aggregations, operators and order targets as the tools take them.</summary>
     internal static readonly Dictionary<string, DateLevel> Levels =
         Enum.GetValues<DateLevel>().ToDictionary(level => level.ToString().ToLowerInvariant(), level => level, StringComparer.OrdinalIgnoreCase);
 
@@ -23,6 +23,9 @@ internal sealed partial class FacetsTools
 
     internal static readonly Dictionary<string, FilterOperator> Operators =
         Enum.GetValues<FilterOperator>().ToDictionary(SqlComposer.Word, filterOperator => filterOperator, StringComparer.OrdinalIgnoreCase);
+
+    internal static readonly Dictionary<string, OrderTarget> OrderTargets =
+        Enum.GetValues<OrderTarget>().ToDictionary(target => target.ToString().ToLowerInvariant(), target => target, StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Lists the views the agent may query.</summary>
     [McpServerTool(Name = "list_views", ReadOnly = true, Idempotent = true)]
@@ -181,7 +184,7 @@ internal sealed partial class FacetsTools
         Measures = [.. (measures ?? []).Select(m => new MeasureRequest(m.Column, Parse(Aggregations, m.Aggregation, "aggregation", faults) ?? Aggregation.Count))],
         Filters = [.. (filters ?? []).Select(f => new FilterRequest(f.Column, Parse(Operators, f.Operator, "operator", faults) ?? FilterOperator.Equals, f.Values ?? []))],
         OrderBy = [.. (orderBy ?? []).Select(o => new OrderRequest(
-            o.By?.Equals("measure", StringComparison.OrdinalIgnoreCase) == true ? OrderTarget.Measure : OrderTarget.Dimension,
+            Parse(OrderTargets, o.By, "order target", faults) ?? OrderTarget.Dimension,
             o.Index, o.Descending))],
         Top = top,
     };
@@ -284,8 +287,8 @@ public sealed record QueryFilter
 /// <summary>A result column that orders the rows.</summary>
 public sealed record QueryOrder
 {
-    /// <summary>'dimension' or 'measure'.</summary>
-    [Description("'dimension' or 'measure'.")]
+    /// <summary>'dimension' or 'measure'. Dimension when omitted.</summary>
+    [Description("'dimension' or 'measure'. Dimension when omitted.")]
     public string? By { get; init; }
 
     /// <summary>The index of that dimension or measure in the request, from 0.</summary>
