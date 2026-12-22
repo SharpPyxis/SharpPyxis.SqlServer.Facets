@@ -239,11 +239,13 @@ internal sealed partial class FacetsTools(FacetsSettings settings, ConnectionSto
     /// <summary>Describes the installation, so the model can answer how connections are managed.</summary>
     [McpServerTool(Name = "server_info", ReadOnly = true, Idempotent = true)]
     [Description("Tells how this SQL Server facets server is installed: its executable and version, where the "
-               + "connections are stored, and the command lines that add, list, test or remove a connection. Call "
-               + "it when the user asks how to add, remove or change a connection, or where the server lives. It "
-               + "changes nothing: the user runs those commands in a console.")]
-    public string ServerInfo()
+               + "connections are stored, whether exports are files or links and whether those links work, and the "
+               + "command lines that add, list, test or remove a connection. Call it when the user asks how to add, "
+               + "remove or change a connection, where the server lives, or why an export gives a file, a link or "
+               + "neither. It changes nothing: the user runs those commands in a console.")]
+    public async Task<string> ServerInfo(CancellationToken cancellationToken)
     {
+        var exportsGoTo = await ExportsGoToAsync(cancellationToken);
         var selected = _active is not { } active
             ? "none"
             : active.AdministratorWarning is { } warning ? $"{active.Describe()}\n{warning}" : active.Describe();
@@ -257,12 +259,12 @@ internal sealed partial class FacetsTools(FacetsSettings settings, ConnectionSto
 
         // Whoever asks through a gateway has no console on this machine: its paths and its commands are of
         // no use to them, and tell more than they need.
-        if (settings.Publication is not null)
+        if (settings.Publication is { IsLocal: false })
             return $"""
                 Version: {version}
                 Rows returned by a query, at most: {settings.MaxRows}, unless the view sets its own
                 Selected connection: {selected}
-                Exports: {ExportsGoTo()}
+                Exports: {exportsGoTo}
 
                 The connections and the settings of this server are managed on the machine it runs on, by
                 its administrator.
@@ -276,7 +278,7 @@ internal sealed partial class FacetsTools(FacetsSettings settings, ConnectionSto
             Connections: {connections}
             Rows returned by a query, at most: {settings.MaxRows} (FACETS_MAX_ROWS), unless the view sets its own
             Selected connection: {selected}
-            Exports of the selected connection: {ExportsGoTo()}
+            Exports: {exportsGoTo}
 
             Connections are managed from a console, as "{Environment.ProcessPath}" followed by:
             {Configurator.Commands}
@@ -286,9 +288,26 @@ internal sealed partial class FacetsTools(FacetsSettings settings, ConnectionSto
             """.Replace("\r\n", "\n");
     }
 
-    private string ExportsGoTo() => settings.Publication is { } publication
-        ? $"given as links under {publication.PublicUrl}"
-        : _active is { } current ? current.ExportPath : "none, no connection is selected";
+    // Behind a gateway, whoever asks learns whether links work, and the log keeps the rest for the
+    // administrator. On this machine they are the same person, who gets the address and what to look at.
+    private async Task<string> ExportsGoToAsync(CancellationToken cancellationToken)
+    {
+        if (_published is not { } published || settings.Publication is not { } publication)
+            return $"files on this machine, in {(_active is { } current ? current.ExportPath : "a folder set by the connection, once one is selected")}. "
+                   + "They are given as links instead when FACETS_LISTEN_URL and FACETS_PUBLIC_URL are both set";
+
+        var answered = await published.Server.IsAnsweredAsync(cancellationToken);
+        if (!publication.IsLocal)
+            return $"given as links under {publication.PublicUrl}"
+                   + (answered ? string.Empty : ". None can be given for now: the log of this server says why");
+
+        var listens = publication.ListenUrl.Authority;
+        return $"given as links under {publication.PublicUrl}, which open on this machine only (FACETS_LISTEN_URL, FACETS_PUBLIC_URL). " + (answered
+            ? published.Server.HoldsAddress
+                ? $"This instance answers on {listens}"
+                : $"Another instance of this server answers on {listens}, for the exports of this one too"
+            : $"None can be given for now: something else holds {listens}, and Get-NetTCPConnection -LocalPort {publication.ListenUrl.Port} tells which process");
+    }
 
     /// <summary>The connection the tools work against, and what every result says about it.</summary>
     private sealed record ActiveConnection(ConnectionEntry Entry, string Database)

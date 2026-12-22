@@ -169,7 +169,7 @@ public sealed partial class PublishedExportTests(DemoDatabase database) : IAsync
     }
 
     [Fact]
-    public void A_server_that_publishes_offers_no_folder_and_speaks_of_a_link()
+    public async Task A_server_that_publishes_offers_no_folder_and_speaks_of_a_link()
     {
         var published = Tools().CreateTools().Select(tool => tool.ProtocolTool).ToList();
         var local = Tools(publishes: false).CreateTools().Select(tool => tool.ProtocolTool).ToList();
@@ -183,12 +183,46 @@ public sealed partial class PublishedExportTests(DemoDatabase database) : IAsync
         Assert.DoesNotContain("this machine", description);
         Assert.Contains("on this machine", local.Single(tool => tool.Name == "query_to_file").Description!);
 
-        var info = Tools().ServerInfo();
+        var info = await InfoAsync(Tools());
         Assert.Contains("given as links under https://gateway.example/files/facets", info);
         Assert.DoesNotContain(@":\", info);
         Assert.DoesNotContain("configure", info);
-        Assert.Contains("configure", Tools(publishes: false).ServerInfo());
+        Assert.DoesNotContain("127.0.0.1", info);
+
+        var files = await InfoAsync(Tools(publishes: false));
+        Assert.Contains("configure", files);
+        Assert.Contains("Exports: files on this machine, in ", files);
+        Assert.Contains("FACETS_LISTEN_URL and FACETS_PUBLIC_URL", files);
     }
+
+    [Fact]
+    public async Task Links_of_this_machine_are_told_with_who_answers_for_them()
+    {
+        var first = Tools(isLocal: true);
+        var info = await InfoAsync(first);
+        Assert.Contains($"given as links under http://127.0.0.1:{_port}/, which open on this machine only", info);
+        Assert.Contains($"This instance answers on 127.0.0.1:{_port}", info);
+        Assert.Contains("configure", info);
+
+        Assert.Contains($"Another instance of this server answers on 127.0.0.1:{_port}", await InfoAsync(Tools(isLocal: true)));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Links_nobody_answers_for_are_told_and_a_gateway_learns_no_address(bool isLocal)
+    {
+        using var program = new TcpListener(IPAddress.Loopback, _port);
+        program.Start();
+
+        var info = await InfoAsync(Tools(isLocal: isLocal));
+
+        Assert.Contains("None can be given for now", info);
+        Assert.Equal(isLocal, info.Contains($"Get-NetTCPConnection -LocalPort {_port}"));
+        Assert.Equal(isLocal, info.Contains("127.0.0.1"));
+    }
+
+    private static Task<string> InfoAsync(FacetsTools tools) => tools.ServerInfo(TestContext.Current.CancellationToken);
 
     private static Task<string> ExportAsync(FacetsTools tools, string view, params string[] columns) =>
         ExportAsync(tools, view, TestContext.Current.CancellationToken, columns);
@@ -198,10 +232,10 @@ public sealed partial class PublishedExportTests(DemoDatabase database) : IAsync
             view, "Customers", [.. columns.Select(column => new QueryDimension { Column = column })], null, null, null, null,
             "tests", null, cancellationToken);
 
-    private FacetsTools Tools(TimeSpan? grace = null, bool publishes = true, long maxBytes = ExportStore.DefaultMaxBytes)
+    private FacetsTools Tools(TimeSpan? grace = null, bool publishes = true, bool isLocal = false, long maxBytes = ExportStore.DefaultMaxBytes)
     {
         var entry = new ConnectionEntry { Id = 0, Server = DemoDatabase.Server, Database = DemoDatabase.Name, TrustServerCertificate = true };
-        var publication = new PublicationSettings(new Uri($"http://127.0.0.1:{_port}"), new Uri("https://gateway.example/files/facets"), _root) { Grace = grace ?? TimeSpan.FromSeconds(20), MaxBytes = maxBytes };
+        var publication = new PublicationSettings(new Uri($"http://127.0.0.1:{_port}"), new Uri(isLocal ? $"http://127.0.0.1:{_port}" : "https://gateway.example/files/facets"), _root) { Grace = grace ?? TimeSpan.FromSeconds(20), MaxBytes = maxBytes };
         var settings = new FacetsSettings(FacetsSettings.DefaultMaxRows, UnusedConfigPath, entry) { Publication = publishes ? publication : null };
         if (!publishes)
             return new FacetsTools(settings, new ConnectionStore(UnusedConfigPath));

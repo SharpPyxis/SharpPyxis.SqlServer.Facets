@@ -133,6 +133,28 @@ public sealed class ExportStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task The_room_left_is_told_while_another_process_removes_exports()
+    {
+        using var kept = Store().Begin(FileName);
+        File.WriteAllText(kept.FilePath, "0123456789");
+
+        var removing = Task.Run(() =>
+        {
+            for (var i = 0; i < 300; i++)
+            {
+                using (var export = Store().Begin(FileName))
+                    export.Complete(0);
+                _clock.Advance(ExportStore.Remembered + TimeSpan.FromDays(1));
+                Store().Sweep();
+            }
+        }, TestContext.Current.CancellationToken);
+
+        while (!removing.IsCompleted)
+            Assert.Equal(ExportStore.DefaultMaxBytes - 10, Store().Room());
+        await removing;
+    }
+
+    [Fact]
     public void An_identifier_is_taken_as_it_was_given()
     {
         using var export = Store().Begin(FileName);

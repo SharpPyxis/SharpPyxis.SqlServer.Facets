@@ -196,7 +196,7 @@ public sealed class ExportStore(string root, TimeSpan retention, TimeProvider? c
     /// another: its link is given, and holds until the date it was given with.
     /// </summary>
     public long Room() => maxBytes - Folders()
-        .SelectMany(folder => folder.EnumerateFiles(ExportFiles.Data + "*"))
+        .SelectMany(DataFiles)
         .Sum(file => ExportFiles.Length(file));
 
     /// <summary>
@@ -240,8 +240,23 @@ public sealed class ExportStore(string root, TimeSpan retention, TimeProvider? c
             return;
         }
 
-        foreach (var file in folder.EnumerateFiles(ExportFiles.Data + "*"))
+        foreach (var file in DataFiles(folder))
             file.Delete();
+    }
+
+    // None when the folder went since it was listed: another process sweeps the same root. While it goes,
+    // Windows refuses access to it and says that it is not there; refused and there, it is a fault.
+    private static FileInfo[] DataFiles(DirectoryInfo folder)
+    {
+        try
+        {
+            return folder.GetFiles(ExportFiles.Data + "*");
+        }
+        catch (Exception exception) when (exception is DirectoryNotFoundException
+                                          || exception is UnauthorizedAccessException && !Directory.Exists(folder.FullName))
+        {
+            return [];
+        }
     }
 
     private IEnumerable<DirectoryInfo> Folders()

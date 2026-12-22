@@ -132,6 +132,12 @@ internal sealed record PublicationSettings(Uri ListenUrl, Uri PublicUrl, string 
     private static bool IsLoopback(Uri url) =>
         url.Host == "localhost" || IPAddress.TryParse(url.Host.Trim('[', ']'), out var address) && IPAddress.IsLoopback(address);
 
+    /// <summary>
+    /// Whether links open on this machine only, no gateway in front: whoever asks for one is then at this
+    /// machine, and may be told of its paths and its settings.
+    /// </summary>
+    public bool IsLocal => IsLoopback(PublicUrl);
+
     /// <summary>How long a file is kept once written.</summary>
     public TimeSpan Retention { get; init; } = ExportStore.DefaultRetention;
 

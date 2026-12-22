@@ -79,6 +79,9 @@ internal sealed class ExportServer(PublicationSettings publication) : IAsyncDisp
         }
     }
 
+    /// <summary>Whether this instance is the one that holds the address.</summary>
+    public bool HoldsAddress => _app is not null;
+
     // Null when links are answered, or what kept the address from being opened.
     private async Task<string?> TryAnswerAsync(CancellationToken cancellationToken)
     {
