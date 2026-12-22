@@ -1,3 +1,4 @@
+using System.Net;
 using Microsoft.Data.SqlClient;
 
 namespace SharpPyxis.SqlServer.Facets.Mcp;
@@ -16,8 +17,8 @@ internal sealed record FacetsSettings(int MaxRows, string ConfigPath, Connection
     public const int DefaultMaxRows = 200;
 
     /// <summary>
-    /// Reads <c>FACETS_MAX_ROWS</c>, <c>FACETS_CONFIG_PATH</c>, <c>CONNECTION_STRING</c> and
-    /// <c>FACETS_DESCRIPTION</c>, all optional. <c>CONNECTION_STRING</c> declares one connection without
+    /// Reads <c>FACETS_MAX_ROWS</c>, <c>FACETS_CONFIG_PATH</c>, <c>CONNECTION_STRING</c>,
+    /// <c>FACETS_DESCRIPTION</c>, and <c>FACETS_LISTEN_URL</c> with <c>FACETS_PUBLIC_URL</c>, all optional. <c>CONNECTION_STRING</c> declares one connection without
     /// the encrypted file, which is how the server runs where DPAPI does not.
     /// </summary>
     public static FacetsSettings FromEnvironment()
@@ -26,7 +27,11 @@ internal sealed record FacetsSettings(int MaxRows, string ConfigPath, Connection
             ? path
             : ConnectionStore.DefaultPath;
 
-        return new FacetsSettings(ReadMaxRows(), configPath, ReadEnvironmentConnection());
+        return new FacetsSettings(ReadMaxRows(), configPath, ReadEnvironmentConnection())
+        {
+            Publication = PublicationSettings.Read(
+                Environment.GetEnvironmentVariable("FACETS_LISTEN_URL"), Environment.GetEnvironmentVariable("FACETS_PUBLIC_URL")),
+        };
     }
 
     // A cap the model could raise is no cap at all, so it lives in the environment like the
@@ -64,11 +69,48 @@ internal sealed record FacetsSettings(int MaxRows, string ConfigPath, Connection
 }
 
 /// <summary>
-/// Exports given as links: the address people reach this server's files under, and the folder they are
-/// kept in. The address is only ever used to compose links; who relays it is not this server's business.
+/// Exports given as links: the address this server listens on, the one people reach its files under, and
+/// the folder they are kept in. The second is only ever used to compose links; who relays it to the
+/// first is not this server's business.
 /// </summary>
-internal sealed record PublicationSettings(Uri PublicUrl, string Root)
+internal sealed record PublicationSettings(Uri ListenUrl, Uri PublicUrl, string Root)
 {
+    /// <summary>
+    /// Reads the two addresses, or null when neither is given. One without the other stops the server:
+    /// links nobody serves, or files nobody is told of. So does an address other machines could reach,
+    /// since this server asks nobody who they are.
+    /// </summary>
+    public static PublicationSettings? Read(string? listen, string? address)
+    {
+        if (string.IsNullOrEmpty(listen) && string.IsNullOrEmpty(address))
+            return null;
+
+        if (string.IsNullOrEmpty(listen) || string.IsNullOrEmpty(address))
+            throw new InvalidOperationException(
+                "FACETS_LISTEN_URL and FACETS_PUBLIC_URL go together: the address this server listens on, and the one people reach its files under.");
+
+        if (!Uri.TryCreate(listen, UriKind.Absolute, out var listenUrl) || listenUrl.Scheme != Uri.UriSchemeHttp
+            || listenUrl.PathAndQuery != "/" || !IsLoopback(listenUrl))
+            throw new InvalidOperationException(
+                $"FACETS_LISTEN_URL must be an http address of this machine only, such as http://127.0.0.1:5190, not '{listen}': "
+                + "this server does not authenticate anyone, the gateway in front of it does.");
+
+        if (!Uri.TryCreate(address, UriKind.Absolute, out var publicUrl) || publicUrl.Scheme is not ("http" or "https")
+            || publicUrl.Query.Length > 0 || publicUrl.Fragment.Length > 0 || publicUrl.UserInfo.Length > 0)
+            throw new InvalidOperationException(
+                $"FACETS_PUBLIC_URL must be the http or https address people reach the files under, such as https://gateway.example/files/facets, not '{address}'.");
+
+        // One folder per port: two instances on a machine may serve two databases, and a file of one is
+        // not to be had through the address of the other.
+        return new PublicationSettings(listenUrl, publicUrl, Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "SharpPyxis.SqlServer.Facets", "published", listenUrl.Port.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+    }
+
+    // An address or localhost, and no other name: what a name stands for is decided elsewhere.
+    private static bool IsLoopback(Uri url) =>
+        url.Host == "localhost" || IPAddress.TryParse(url.Host.Trim('[', ']'), out var address) && IPAddress.IsLoopback(address);
+
     /// <summary>How long a file is kept once written.</summary>
     public TimeSpan Retention { get; init; } = ExportStore.DefaultRetention;
 

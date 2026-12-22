@@ -30,6 +30,22 @@ if (verb != "serve" && !Console.IsInputRedirected)
     return 0;
 }
 
+// Apart from the host, and before it: the MCP server reads stdin from the moment it is built, and that read
+// cannot be cancelled, so an address already taken would leave the process hanging instead of stopping it.
+await using var exports = settings.Publication is { } publication ? new ExportServer(publication) : null;
+if (exports is not null)
+{
+    try
+    {
+        await exports.StartAsync(CancellationToken.None);
+    }
+    catch (InvalidOperationException exception)
+    {
+        Console.Error.WriteLine(exception.Message);
+        return 1;
+    }
+}
+
 var builder = Host.CreateApplicationBuilder(args);
 
 // stdout belongs to the MCP protocol: every log goes to stderr.

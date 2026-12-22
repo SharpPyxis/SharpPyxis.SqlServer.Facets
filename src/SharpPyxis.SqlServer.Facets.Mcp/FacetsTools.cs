@@ -252,6 +252,19 @@ internal sealed partial class FacetsTools(FacetsSettings settings, ConnectionSto
             ? "declared by the CONNECTION_STRING environment variable; the file and the commands below do not apply"
             : $"stored in {settings.ConfigPath}, encrypted for the current Windows account";
 
+        // Whoever asks through a gateway has no console on this machine: its paths and its commands are of
+        // no use to them, and tell more than they need.
+        if (settings.Publication is not null)
+            return $"""
+                Version: {version}
+                Rows returned by a query, at most: {settings.MaxRows}, unless the view sets its own
+                Selected connection: {selected}
+                Exports: {ExportsGoTo()}
+
+                The connections and the settings of this server are managed on the machine it runs on, by
+                its administrator.
+                """.Replace("\r\n", "\n");
+
         // The model answers "how do I remove a connection" with a command the user can paste, and
         // passing it stays the user's gesture: no tool writes the file.
         return $"""

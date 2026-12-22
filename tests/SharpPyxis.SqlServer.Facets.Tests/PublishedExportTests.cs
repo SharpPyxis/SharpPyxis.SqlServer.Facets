@@ -120,7 +120,12 @@ public sealed partial class PublishedExportTests(DemoDatabase database) : IDispo
         Assert.Contains("downloads from a link", description);
         Assert.DoesNotContain("this machine", description);
         Assert.Contains("on this machine", local.Single(tool => tool.Name == "query_to_file").Description!);
-        Assert.Contains("given as links under https://gateway.example/files/facets", Tools().ServerInfo());
+
+        var info = Tools().ServerInfo();
+        Assert.Contains("given as links under https://gateway.example/files/facets", info);
+        Assert.DoesNotContain(@":\", info);
+        Assert.DoesNotContain("configure", info);
+        Assert.Contains("configure", Tools(publishes: false).ServerInfo());
     }
 
     private static Task<string> ExportAsync(FacetsTools tools, string view, params string[] columns) =>
@@ -134,7 +139,7 @@ public sealed partial class PublishedExportTests(DemoDatabase database) : IDispo
     private FacetsTools Tools(TimeSpan? grace = null, bool publishes = true)
     {
         var entry = new ConnectionEntry { Id = 0, Server = DemoDatabase.Server, Database = DemoDatabase.Name, TrustServerCertificate = true };
-        var publication = new PublicationSettings(new Uri("https://gateway.example/files/facets"), _root) { Grace = grace ?? TimeSpan.FromSeconds(20) };
+        var publication = new PublicationSettings(new Uri("http://127.0.0.1:5190"), new Uri("https://gateway.example/files/facets"), _root) { Grace = grace ?? TimeSpan.FromSeconds(20) };
         var settings = new FacetsSettings(FacetsSettings.DefaultMaxRows, UnusedConfigPath, entry) { Publication = publishes ? publication : null };
         return new FacetsTools(settings, new ConnectionStore(UnusedConfigPath));
     }
