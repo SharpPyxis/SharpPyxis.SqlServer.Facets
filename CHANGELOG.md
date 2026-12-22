@@ -4,7 +4,7 @@ All notable changes to this project are documented in this file. The format foll
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.4.0] - Unreleased
+## [0.4.0] - 2026-12-22
 
 Behind an MCP gateway, `query_to_file` gives a link to download the file, and the export goes on when
 the call ends. Without the two variables that turn this on, files go to the workstation as in 0.3.0.
@@ -30,6 +30,7 @@ the call ends. Without the two variables that turn this on, files go to the work
 - The refusal to group by a free text column says which nature allows it.
 - `use_connection` no longer offers the system databases of a server.
 - The executable contains the ASP.NET Core runtime, and grows from 84 to 112 MB.
+- `Microsoft.Data.SqlClient` 7.1.2 and `ModelContextProtocol` 2.4.1.
 
 ### Upgrading from 0.3.0
 
