@@ -162,6 +162,106 @@ public sealed class ExportStoreTests : IDisposable
         }
     }
 
+    [Fact]
+    public void A_sweep_removes_a_file_past_its_date_and_remembers_the_export_a_while()
+    {
+        var kept = Finished();
+        _clock.Advance(TimeSpan.FromDays(1));
+        var later = Finished();
+        _clock.Advance(ExportStore.DefaultRetention - TimeSpan.FromHours(1));
+
+        Store().Sweep();
+
+        Assert.False(File.Exists(Store().Find(kept)!.FilePath));
+        Assert.Equal(ExportState.Expired, Store().Find(kept)!.State);
+        Assert.Equal(ExportState.Ready, Store().Find(later)!.State);
+
+        _clock.Advance(ExportStore.Remembered);
+        Store().Sweep();
+        Assert.Null(Store().Find(kept));
+        Assert.False(Directory.Exists(Path.Combine(_root, kept)));
+        Assert.Equal(ExportState.Expired, Store().Find(later)!.State);
+    }
+
+    [Fact]
+    public void A_sweep_leaves_what_is_being_written_and_takes_what_an_interrupted_export_left()
+    {
+        using var running = Store().Begin(FileName);
+        File.WriteAllText(running.FilePath + ".partial", "month\r\n");
+        var interrupted = Store().Begin(FileName);
+        File.WriteAllText(interrupted.FilePath + ".partial", "month\r\n");
+        interrupted.Dispose();
+
+        // However long it takes: only the lock tells whether someone is writing.
+        _clock.Advance(TimeSpan.FromDays(60));
+        Store().Sweep();
+        Assert.True(File.Exists(running.FilePath + ".partial"));
+        Assert.Equal(ExportState.Running, Store().Find(running.Id)!.State);
+        Assert.Null(Store().Find(interrupted.Id));
+
+        var recent = Store().Begin(FileName);
+        File.WriteAllText(recent.FilePath + ".partial", "month\r\n");
+        recent.Dispose();
+        Store().Sweep();
+        Assert.False(File.Exists(recent.FilePath + ".partial"));
+        Assert.Equal(ExportState.Interrupted, Store().Find(recent.Id)!.State);
+    }
+
+    [Fact]
+    public void A_sweep_touches_nothing_this_store_did_not_name()
+    {
+        Directory.CreateDirectory(Path.Combine(_root, "Customers"));
+        File.WriteAllText(Path.Combine(_root, "Customers", "data.csv"), "x");
+        File.WriteAllText(Path.Combine(_root, "notes.txt"), "x");
+        var starting = Directory.CreateDirectory(Path.Combine(_root, new string('a', 32)));
+        var abandoned = Directory.CreateDirectory(Path.Combine(_root, new string('b', 32)));
+        starting.CreationTimeUtc = _clock.GetUtcNow().UtcDateTime.AddMinutes(-1);
+        abandoned.CreationTimeUtc = _clock.GetUtcNow().UtcDateTime.AddHours(-2);
+
+        Store().Sweep();
+
+        Assert.True(File.Exists(Path.Combine(_root, "Customers", "data.csv")));
+        Assert.True(File.Exists(Path.Combine(_root, "notes.txt")));
+        Assert.True(Directory.Exists(starting.FullName));
+        Assert.False(Directory.Exists(abandoned.FullName));
+        new ExportStore(Path.Combine(_root, "none"), ExportStore.DefaultRetention, _clock).Sweep();
+    }
+
+    [Fact]
+    public void A_file_being_downloaded_is_removed_and_the_download_goes_on()
+    {
+        var id = Finished();
+        using var download = new FileStream(Store().Find(id)!.FilePath, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+        _clock.Advance(ExportStore.DefaultRetention);
+
+        Store().Sweep((_, exception) => Assert.Fail(exception.Message));
+
+        Assert.Equal(ExportState.Expired, Store().Find(id)!.State);
+        Assert.Equal("month\r\n", new StreamReader(download).ReadToEnd());
+    }
+
+    [Fact]
+    public void The_room_left_counts_every_file_finished_or_not()
+    {
+        var store = new ExportStore(_root, ExportStore.DefaultRetention, _clock, maxBytes: 20);
+        Assert.Equal(20, store.Room());
+
+        Finished();
+        Assert.Equal(13, store.Room());
+        using var running = store.Begin(FileName);
+        File.WriteAllText(running.FilePath + ".partial", new string('x', 15));
+        Assert.Equal(-2, store.Room());
+    }
+
+    // One row of seven bytes.
+    private string Finished()
+    {
+        using var export = Store().Begin(FileName);
+        File.WriteAllText(export.FilePath, "month\r\n");
+        export.Complete(1);
+        return export.Id;
+    }
+
     private ExportStore Store() => new(_root, ExportStore.DefaultRetention, _clock);
 
     public void Dispose()

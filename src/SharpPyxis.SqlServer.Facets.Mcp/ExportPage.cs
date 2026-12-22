@@ -54,6 +54,8 @@ internal static class ExportPage
         ExportState.Interrupted => ("La préparation du fichier a été interrompue", $"« {fileName} » est à redemander."),
         ExportState.Failed when failure is ExportFailure.Timeout => ("Le fichier n'a pas pu être préparé",
             "La préparation a pris trop de temps. Demander moins de données à la fois, sur une période plus courte par exemple."),
+        ExportState.Failed when failure is ExportFailure.Space => ("Le fichier n'a pas pu être préparé",
+            "Il ne tient pas dans l'espace réservé aux téléchargements. Demander moins de données à la fois, ou réessayer dans quelques jours."),
         ExportState.Failed => ("Le fichier n'a pas pu être préparé",
             "Une erreur s'est produite. Redemander le fichier et, si l'erreur revient, prévenir l'administrateur."),
         _ => ("Lien inconnu", "Aucun fichier ne correspond à cette adresse. Vérifier que le lien est complet."),
@@ -67,6 +69,8 @@ internal static class ExportPage
         ExportState.Interrupted => ("The file was interrupted while being prepared", $"Ask for “{fileName}” again."),
         ExportState.Failed when failure is ExportFailure.Timeout => ("The file could not be prepared",
             "It took too long. Ask for less data at a time, over a shorter period for example."),
+        ExportState.Failed when failure is ExportFailure.Space => ("The file could not be prepared",
+            "It does not fit in the space kept for downloads. Ask for less data at a time, or try again in a few days."),
         ExportState.Failed => ("The file could not be prepared", "An error occurred. Ask for the file again and, if the error comes back, tell the administrator."),
         _ => ("Unknown link", "No file answers to this address. Check that the link is complete."),
     };

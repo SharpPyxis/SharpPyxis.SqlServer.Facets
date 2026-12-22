@@ -42,6 +42,9 @@ public enum ExportFailure
     /// <summary>The file could not be written.</summary>
     Storage,
 
+    /// <summary>The files kept fill the space they are given, this one included.</summary>
+    Space,
+
     /// <summary>Anything else: the log of the server says what.</summary>
     Unexpected,
 }
@@ -65,10 +68,22 @@ public sealed record StoredExport(
 /// dies, which is what tells an export still running from one interrupted: an identifier of process
 /// would be given to another one day.
 /// </remarks>
-public sealed class ExportStore(string root, TimeSpan retention, TimeProvider? clock = null)
+public sealed class ExportStore(string root, TimeSpan retention, TimeProvider? clock = null, long maxBytes = ExportStore.DefaultMaxBytes)
 {
     /// <summary>How long a file is kept unless told otherwise: a link sent on a Friday opens after the weekend.</summary>
     public static readonly TimeSpan DefaultRetention = TimeSpan.FromDays(7);
+
+    /// <summary>How much space the files may take unless told otherwise: 5 GB.</summary>
+    public const long DefaultMaxBytes = 5L * 1024 * 1024 * 1024;
+
+    /// <summary>
+    /// How long an export is remembered after its file is gone, or after it started when it has none: its
+    /// link says what happened to it rather than that it never was.
+    /// </summary>
+    public static readonly TimeSpan Remembered = TimeSpan.FromDays(30);
+
+    // How old a folder without a request must be to be nobody's: one just created is about to get its own.
+    private static readonly TimeSpan Abandoned = TimeSpan.FromHours(1);
 
     // 128 bits: the address of a file is all that protects it from the other accounts of the machine.
     private const int IdBytes = 16;
@@ -108,7 +123,7 @@ public sealed class ExportStore(string root, TimeSpan retention, TimeProvider? c
     /// </summary>
     public StoredExport? Find(string id)
     {
-        if (id.Length != IdBytes * 2 || !id.All(char.IsAsciiHexDigitLower))
+        if (!IsId(id))
             return null;
 
         var folder = Path.Combine(root, id);
@@ -142,6 +157,67 @@ public sealed class ExportStore(string root, TimeSpan retention, TimeProvider? c
             id, request.FileName, request.StartedAt, state, outcome?.Rows ?? 0, outcome?.Failure, outcome?.ExpiresAt,
             Path.Combine(folder, ExportFiles.Data));
     }
+
+    /// <summary>
+    /// The space left for files, in bytes; zero or less when there is none. A file never makes room for
+    /// another: its link is given, and holds until the date it was given with.
+    /// </summary>
+    public long Room() => maxBytes - Folders()
+        .SelectMany(folder => folder.EnumerateFiles(ExportFiles.Data + "*"))
+        .Sum(file => ExportFiles.Length(file));
+
+    /// <summary>
+    /// Removes the files past their date and what an interrupted export left, then the exports nobody
+    /// needs to be told of any more. What a process is writing is left alone, and so is anything in the
+    /// root this store did not name.
+    /// </summary>
+    /// <param name="onError">Told of a folder that could not be cleaned: the next sweep tries again.</param>
+    public void Sweep(Action<string, Exception>? onError = null)
+    {
+        foreach (var folder in Folders())
+        {
+            try
+            {
+                Sweep(folder);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                onError?.Invoke(folder.Name, exception);
+            }
+        }
+    }
+
+    private void Sweep(DirectoryInfo folder)
+    {
+        var now = _clock.GetUtcNow();
+        if (Find(folder.Name) is not { } export)
+        {
+            // Stopped before its request was written: no link was given to it.
+            if (now - folder.CreationTimeUtc > Abandoned && !ExportFiles.IsHeld(Path.Combine(folder.FullName, ExportFiles.Lock)))
+                folder.Delete(recursive: true);
+            return;
+        }
+
+        if (export.State is ExportState.Running or ExportState.Ready)
+            return;
+
+        if (now - (export.ExpiresAt ?? export.StartedAt) > Remembered)
+        {
+            folder.Delete(recursive: true);
+            return;
+        }
+
+        foreach (var file in folder.EnumerateFiles(ExportFiles.Data + "*"))
+            file.Delete();
+    }
+
+    private IEnumerable<DirectoryInfo> Folders()
+    {
+        var folder = new DirectoryInfo(root);
+        return folder.Exists ? folder.GetDirectories().Where(export => IsId(export.Name)) : [];
+    }
+
+    private static bool IsId(string name) => name.Length == IdBytes * 2 && name.All(char.IsAsciiHexDigitLower);
 }
 
 /// <summary>
@@ -233,6 +309,19 @@ internal static class ExportFiles
         catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException)
         {
             return null;
+        }
+    }
+
+    /// <summary>The size of a file, or zero when it went since it was listed.</summary>
+    public static long Length(FileInfo file)
+    {
+        try
+        {
+            return file.Length;
+        }
+        catch (FileNotFoundException)
+        {
+            return 0;
         }
     }
 

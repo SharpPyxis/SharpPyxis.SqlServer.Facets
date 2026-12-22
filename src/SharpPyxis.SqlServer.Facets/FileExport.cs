@@ -19,11 +19,13 @@ public static class FileExport
     /// <summary>
     /// Runs the query and writes its rows to <paramref name="path"/>, which must not exist. Writes nothing
     /// when there is no row. The file appears under its name only once complete: it is written beside,
-    /// under a <c>.partial</c> name, and removed if anything fails.
+    /// under a <c>.partial</c> name, and removed if anything fails. Past <paramref name="maxBytes"/>, looked at
+    /// every <see cref="ProgressStep"/> rows, it is given up with <see cref="ExportTooLargeException"/>.
     /// </summary>
     /// <returns>The number of rows written.</returns>
     public static async Task<long> WriteAsync(
-        SqlConnection connection, ComposedQuery query, string path, Action<long>? onRows, CancellationToken cancellationToken)
+        SqlConnection connection, ComposedQuery query, string path, Action<long>? onRows, CancellationToken cancellationToken,
+        long maxBytes = long.MaxValue)
     {
         using var command = new SqlCommand(query.Sql, connection) { CommandTimeout = (int)Timeout.TotalSeconds };
         foreach (var parameter in query.Parameters)
@@ -53,7 +55,12 @@ public static class FileExport
                     await writer.WriteLineAsync(string.Join(';', cells));
 
                     if (++rows % ProgressStep == 0)
+                    {
+                        if (stream.Position > maxBytes)
+                            throw new ExportTooLargeException(maxBytes);
+
                         onRows?.Invoke(rows);
+                    }
                 }
                 while (await reader.ReadAsync(cancellationToken));
             }
@@ -86,3 +93,6 @@ public static class FileExport
     public static string Quote(string cell) =>
         cell.AsSpan().IndexOfAny(";\"\r\n") < 0 ? cell : $"\"{cell.Replace("\"", "\"\"")}\"";
 }
+
+/// <summary>A file grew past the space it was given.</summary>
+public sealed class ExportTooLargeException(long maxBytes) : Exception($"The file grew past the {maxBytes} bytes left for it.");

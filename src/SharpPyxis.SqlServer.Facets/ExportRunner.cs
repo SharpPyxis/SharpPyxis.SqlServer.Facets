@@ -37,7 +37,7 @@ public sealed class ExportRunner(ExportStore store, Action<string, Exception>? o
         {
             await using var connection = new SqlConnection(connectionString);
             await connection.OpenAsync();
-            export.Complete(await FileExport.WriteAsync(connection, query, export.FilePath, onRows: null, CancellationToken.None));
+            export.Complete(await FileExport.WriteAsync(connection, query, export.FilePath, onRows: null, CancellationToken.None, store.Room()));
         }
         catch (Exception exception)
         {
@@ -63,6 +63,7 @@ public sealed class ExportRunner(ExportStore store, Action<string, Exception>? o
     {
         SqlException { Number: -2 } => ExportFailure.Timeout,
         SqlException => ExportFailure.Database,
+        ExportTooLargeException => ExportFailure.Space,
         IOException or UnauthorizedAccessException => ExportFailure.Storage,
         _ => ExportFailure.Unexpected,
     };

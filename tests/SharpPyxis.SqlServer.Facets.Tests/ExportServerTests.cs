@@ -96,6 +96,9 @@ public sealed class ExportServerTests : IAsyncLifetime
         File.Delete(Store().Find(expired)!.FilePath);
 
         await SaysAsync(empty.Id, HttpStatusCode.NotFound, "Aucun résultat", "No result");
+        using var large = Store().Begin(FileName);
+        large.Fail(ExportFailure.Space);
+        await SaysAsync(large.Id, HttpStatusCode.NotFound, "ne tient pas dans l'espace", "does not fit in the space");
         await SaysAsync(slow.Id, HttpStatusCode.NotFound, "a pris trop de temps", "It took too long");
         await SaysAsync(failed.Id, HttpStatusCode.NotFound, "Une erreur s'est produite", "An error occurred");
         await SaysAsync(interrupted.Id, HttpStatusCode.NotFound, "a été interrompue", "was interrupted");
@@ -154,6 +157,44 @@ public sealed class ExportServerTests : IAsyncLifetime
     public void Settings_that_would_open_the_server_or_give_dead_links_are_refused(string? listen, string? address, string reason)
     {
         Assert.Contains(reason, Assert.Throws<InvalidOperationException>(() => PublicationSettings.Read(listen, address)).Message);
+    }
+
+    [Fact]
+    public void How_long_and_how_much_is_kept_can_be_set_within_reason()
+    {
+        static PublicationSettings Read(string? days, string? gigabytes) =>
+            PublicationSettings.Read("http://127.0.0.1:5190", "https://gateway.example/files", days, gigabytes)!;
+
+        var usual = Read(null, null);
+        Assert.Equal((TimeSpan.FromDays(7), 5L * 1024 * 1024 * 1024), (usual.Retention, usual.MaxBytes));
+        var chosen = Read("30", "50");
+        Assert.Equal((TimeSpan.FromDays(30), 50L * 1024 * 1024 * 1024), (chosen.Retention, chosen.MaxBytes));
+
+        foreach (var wrong in new[] { "0", "-1", "7.5", "a week", "4000" })
+        {
+            Assert.Contains("FACETS_PUBLISH_DAYS must be", Assert.Throws<InvalidOperationException>(() => Read(wrong, null)).Message);
+            Assert.Contains("FACETS_PUBLISH_MAX_GB must be", Assert.Throws<InvalidOperationException>(() => Read(null, wrong)).Message);
+        }
+    }
+
+    [Fact]
+    public async Task A_server_that_starts_cleans_what_is_past_its_date()
+    {
+        var publication = _publication with { ListenUrl = new Uri($"http://127.0.0.1:{FreePort()}"), Root = _root + "-old" };
+        using var old = new ExportStore(publication.Root, TimeSpan.FromMilliseconds(1)).Begin(FileName);
+        await File.WriteAllTextAsync(old.FilePath, "x", TestContext.Current.CancellationToken);
+        old.Complete(1);
+        await Task.Delay(20, TestContext.Current.CancellationToken);
+
+        await using (var server = new ExportServer(publication))
+        {
+            await server.StartAsync(TestContext.Current.CancellationToken);
+            for (var i = 0; i < 250 && File.Exists(old.FilePath); i++)
+                await Task.Delay(20, TestContext.Current.CancellationToken);
+        }
+
+        Assert.False(File.Exists(old.FilePath));
+        Directory.Delete(publication.Root, recursive: true);
     }
 
     [Theory]

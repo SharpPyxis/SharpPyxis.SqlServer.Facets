@@ -107,6 +107,49 @@ public sealed partial class PublishedExportTests(DemoDatabase database) : IDispo
     }
 
     [Fact]
+    public async Task A_full_store_refuses_an_export_until_a_file_is_past_its_date()
+    {
+        var past = Written(retention: TimeSpan.FromMilliseconds(1));
+        await Task.Delay(20, TestContext.Current.CancellationToken);
+        var full = Tools(maxBytes: 10);
+
+        // Past its date, and not swept yet: it makes room.
+        Assert.Contains("Ready: ", await ExportAsync(full, "v_customers", "name"));
+        Assert.Equal(ExportState.Expired, Store().Find(past)!.State);
+
+        var refused = await ExportAsync(full, "v_customers", "name");
+        Assert.Contains("Refused: the files kept for download fill the", refused);
+        Assert.DoesNotContain("https://", refused);
+        Assert.Equal(2, Directory.GetDirectories(_root).Length);
+    }
+
+    [Fact]
+    public async Task An_export_that_outgrows_the_room_left_is_given_up_and_leaves_nothing()
+    {
+        // As many rows as one check needs, from no table.
+        var query = SqlComposer.ComposeForFile(await CatalogAsync(), new QueryRequest { View = "v_customers", Dimensions = [new("name")] }) with
+        {
+            Sql = $"select top ({FileExport.ProgressStep * 2}) N'0123456789' as [name] from sys.all_columns as a cross join sys.all_columns as b;",
+        };
+
+        var store = new ExportStore(_root, ExportStore.DefaultRetention, maxBytes: 1000);
+        var run = new ExportRunner(store).Start(database.ConnectionString, query, "Large.csv");
+        await run.Ended;
+
+        var export = store.Find(run.Id)!;
+        Assert.Equal(ExportFailure.Space, export.Failure);
+        Assert.Equal(1000, store.Room());
+    }
+
+    private string Written(TimeSpan retention)
+    {
+        using var export = new ExportStore(_root, retention).Begin("Old.csv");
+        File.WriteAllText(export.FilePath, new string('x', 100));
+        export.Complete(1);
+        return export.Id;
+    }
+
+    [Fact]
     public void A_server_that_publishes_offers_no_folder_and_speaks_of_a_link()
     {
         var published = Tools().CreateTools().Select(tool => tool.ProtocolTool).ToList();
@@ -136,10 +179,10 @@ public sealed partial class PublishedExportTests(DemoDatabase database) : IDispo
             view, "Customers", [.. columns.Select(column => new QueryDimension { Column = column })], null, null, null, null,
             "tests", null, cancellationToken);
 
-    private FacetsTools Tools(TimeSpan? grace = null, bool publishes = true)
+    private FacetsTools Tools(TimeSpan? grace = null, bool publishes = true, long maxBytes = ExportStore.DefaultMaxBytes)
     {
         var entry = new ConnectionEntry { Id = 0, Server = DemoDatabase.Server, Database = DemoDatabase.Name, TrustServerCertificate = true };
-        var publication = new PublicationSettings(new Uri("http://127.0.0.1:5190"), new Uri("https://gateway.example/files/facets"), _root) { Grace = grace ?? TimeSpan.FromSeconds(20) };
+        var publication = new PublicationSettings(new Uri("http://127.0.0.1:5190"), new Uri("https://gateway.example/files/facets"), _root) { Grace = grace ?? TimeSpan.FromSeconds(20), MaxBytes = maxBytes };
         var settings = new FacetsSettings(FacetsSettings.DefaultMaxRows, UnusedConfigPath, entry) { Publication = publishes ? publication : null };
         return new FacetsTools(settings, new ConnectionStore(UnusedConfigPath));
     }

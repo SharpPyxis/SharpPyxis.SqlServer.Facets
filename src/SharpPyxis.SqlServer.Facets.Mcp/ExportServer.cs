@@ -14,7 +14,12 @@ namespace SharpPyxis.SqlServer.Facets.Mcp;
 /// </summary>
 internal sealed class ExportServer(PublicationSettings publication) : IAsyncDisposable
 {
-    private readonly ExportStore _exports = new(publication.Root, publication.Retention);
+    /// <summary>How often files past their date are removed, after a first time at the start.</summary>
+    public static readonly TimeSpan SweepInterval = TimeSpan.FromHours(1);
+
+    private readonly ExportStore _exports = publication.OpenStore();
+    private readonly CancellationTokenSource _stopping = new();
+    private Task _sweeping = Task.CompletedTask;
 
     // A page of another site can make a browser of this machine call this address under a name of its own
     // choosing: only the two names this server knows itself by are answered.
@@ -56,6 +61,33 @@ internal sealed class ExportServer(PublicationSettings publication) : IAsyncDisp
             throw new InvalidOperationException(
                 $"This server cannot listen on {publication.ListenUrl.Authority}: {exception.Message} Another instance may be using it; "
                 + "each one that publishes needs a FACETS_LISTEN_URL of its own.", exception);
+        }
+
+        // Once the address is held: the folder of this port is then this process's alone to clean.
+        _sweeping = Task.Run(SweepAsync, CancellationToken.None);
+    }
+
+    private async Task SweepAsync()
+    {
+        using var timer = new PeriodicTimer(SweepInterval);
+        try
+        {
+            do
+            {
+                try
+                {
+                    _exports.Sweep((id, exception) => Console.Error.WriteLine($"Export {id} could not be cleaned: {exception.Message}"));
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    // The root itself could not be read: links are served all the same, and the next hour tries again.
+                    Console.Error.WriteLine($"The published exports could not be cleaned: {exception.Message}");
+                }
+            }
+            while (await timer.WaitForNextTickAsync(_stopping.Token));
+        }
+        catch (OperationCanceledException)
+        {
         }
     }
 
@@ -134,5 +166,12 @@ internal sealed class ExportServer(PublicationSettings publication) : IAsyncDisp
     }
 
     /// <summary>Closes the address, and with it the downloads under way.</summary>
-    public ValueTask DisposeAsync() => _app?.DisposeAsync() ?? ValueTask.CompletedTask;
+    public async ValueTask DisposeAsync()
+    {
+        await _stopping.CancelAsync();
+        await _sweeping;
+        if (_app is not null)
+            await _app.DisposeAsync();
+        _stopping.Dispose();
+    }
 }

@@ -154,6 +154,15 @@ internal sealed partial class FacetsTools
         Func<long?, string> sheet, CancellationToken cancellationToken)
     {
         var (exports, runner) = _published!.Value;
+
+        // Files past their date may still be there, until the next sweep: they are no reason to refuse.
+        if (exports.Room() <= 0)
+            exports.Sweep();
+        if (exports.Room() <= 0)
+            return $"Refused: the files kept for download fill the {publication.MaxBytes / (1024 * 1024 * 1024)} GB they are given. Each one is "
+                   + $"removed {publication.Retention.TotalDays:0} days after it was written, which makes room again. Tell the user, and that the "
+                   + "administrator of this server can give the files more space. Do not ask again at once.";
+
         var run = runner.Start(connectionString, composed, fileName);
 
         await Task.WhenAny(run.Ended, Task.Delay(publication.Grace, cancellationToken));
@@ -178,6 +187,7 @@ internal sealed partial class FacetsTools
     {
         ExportFailure.Timeout => $"the query ran longer than {FileExport.Timeout.TotalMinutes:0} minutes. Narrow it with a filter.",
         ExportFailure.Database => "the database could not be reached or refused the query. The log of the server says why.",
+        ExportFailure.Space => "the file does not fit in the space left for downloads. Narrow the query with a filter, or ask for fewer columns.",
         ExportFailure.Storage => "the server could not write the file. Its log says why.",
         _ => "the export stopped on an error. The log of the server says which.",
     };
@@ -191,7 +201,7 @@ internal sealed partial class FacetsTools
         if (publication is null)
             return null;
 
-        var exports = new ExportStore(publication.Root, publication.Retention);
+        var exports = publication.OpenStore();
         return (exports, new ExportRunner(exports, (id, exception) => Console.Error.WriteLine($"Export {id} failed: {exception}")));
     }
 

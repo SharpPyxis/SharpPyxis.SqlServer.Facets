@@ -18,7 +18,8 @@ internal sealed record FacetsSettings(int MaxRows, string ConfigPath, Connection
 
     /// <summary>
     /// Reads <c>FACETS_MAX_ROWS</c>, <c>FACETS_CONFIG_PATH</c>, <c>CONNECTION_STRING</c>,
-    /// <c>FACETS_DESCRIPTION</c>, and <c>FACETS_LISTEN_URL</c> with <c>FACETS_PUBLIC_URL</c>, all optional. <c>CONNECTION_STRING</c> declares one connection without
+    /// <c>FACETS_DESCRIPTION</c>, and <c>FACETS_LISTEN_URL</c> with <c>FACETS_PUBLIC_URL</c>, which
+    /// <c>FACETS_PUBLISH_DAYS</c> and <c>FACETS_PUBLISH_MAX_GB</c> complete, all optional. <c>CONNECTION_STRING</c> declares one connection without
     /// the encrypted file, which is how the server runs where DPAPI does not.
     /// </summary>
     public static FacetsSettings FromEnvironment()
@@ -30,7 +31,8 @@ internal sealed record FacetsSettings(int MaxRows, string ConfigPath, Connection
         return new FacetsSettings(ReadMaxRows(), configPath, ReadEnvironmentConnection())
         {
             Publication = PublicationSettings.Read(
-                Environment.GetEnvironmentVariable("FACETS_LISTEN_URL"), Environment.GetEnvironmentVariable("FACETS_PUBLIC_URL")),
+                Environment.GetEnvironmentVariable("FACETS_LISTEN_URL"), Environment.GetEnvironmentVariable("FACETS_PUBLIC_URL"),
+                Environment.GetEnvironmentVariable("FACETS_PUBLISH_DAYS"), Environment.GetEnvironmentVariable("FACETS_PUBLISH_MAX_GB")),
         };
     }
 
@@ -80,7 +82,7 @@ internal sealed record PublicationSettings(Uri ListenUrl, Uri PublicUrl, string 
     /// links nobody serves, or files nobody is told of. So does an address other machines could reach,
     /// since this server asks nobody who they are.
     /// </summary>
-    public static PublicationSettings? Read(string? listen, string? address)
+    public static PublicationSettings? Read(string? listen, string? address, string? days = null, string? maxGigabytes = null)
     {
         if (string.IsNullOrEmpty(listen) && string.IsNullOrEmpty(address))
             return null;
@@ -104,7 +106,25 @@ internal sealed record PublicationSettings(Uri ListenUrl, Uri PublicUrl, string 
         // not to be had through the address of the other.
         return new PublicationSettings(listenUrl, publicUrl, Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "SharpPyxis.SqlServer.Facets", "published", listenUrl.Port.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+            "SharpPyxis.SqlServer.Facets", "published", listenUrl.Port.ToString(System.Globalization.CultureInfo.InvariantCulture)))
+        {
+            Retention = ReadCount("FACETS_PUBLISH_DAYS", days) is { } kept ? TimeSpan.FromDays(kept) : ExportStore.DefaultRetention,
+            MaxBytes = ReadCount("FACETS_PUBLISH_MAX_GB", maxGigabytes) is { } space ? space * Gigabyte : ExportStore.DefaultMaxBytes,
+        };
+    }
+
+    private const long Gigabyte = 1024 * 1024 * 1024;
+
+    // Bounded well under what a date or a disk can hold: a slip of the keyboard stops the server at its
+    // start rather than on the first export.
+    private static int? ReadCount(string name, string? value)
+    {
+        if (string.IsNullOrEmpty(value))
+            return null;
+
+        return int.TryParse(value, out var count) && count is > 0 and <= 3650
+            ? count
+            : throw new InvalidOperationException($"{name} must be a whole number from 1 to 3650, not '{value}'.");
     }
 
     // An address or localhost, and no other name: what a name stands for is decided elsewhere.
@@ -113,6 +133,12 @@ internal sealed record PublicationSettings(Uri ListenUrl, Uri PublicUrl, string 
 
     /// <summary>How long a file is kept once written.</summary>
     public TimeSpan Retention { get; init; } = ExportStore.DefaultRetention;
+
+    /// <summary>How much space the files may take, all together.</summary>
+    public long MaxBytes { get; init; } = ExportStore.DefaultMaxBytes;
+
+    /// <summary>The store of the published files.</summary>
+    public ExportStore OpenStore() => new(Root, Retention, maxBytes: MaxBytes);
 
     /// <summary>
     /// How long a call waits for its export before giving the link alone: enough for a quick one to be
