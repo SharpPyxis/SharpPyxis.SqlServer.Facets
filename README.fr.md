@@ -133,7 +133,10 @@ qui vous séparent d'elle et remplacez l'exécutable en même temps. Les scripts
 changer, sur un dictionnaire qui n'est pas à la version qu'ils attendent ; chacun tourne dans une seule
 transaction.
 
-- Depuis la 0.3.0 : remplacez l'exécutable. Le dictionnaire reste tel quel.
+- Depuis la 0.3.0, la 0.4.0 ou la 0.4.1 : arrêtez le serveur MCP, puis remplacez l'exécutable. Le
+  dictionnaire reste tel quel, comme les connexions et les logins. Depuis la 0.5.0, `use_connection`
+  s'appelle `list_connections`, et `use_export_folder` s'appelle `list_export_folders`. Votre client peut
+  vous demander de les autoriser à nouveau.
 - Depuis la 0.2.0 : passez `Upgrade-0.3.0.sql` une fois, en administrateur. Il ajoute `max_rows` aux
   vues, vide, donc chaque vue garde le défaut du serveur. Les procédures restent telles quelles.
 - Depuis la 0.1.0 : passez `Upgrade-0.2.0.sql`, puis `Create-FacetsDictionaryProcedures.sql`, puis

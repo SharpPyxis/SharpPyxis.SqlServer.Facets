@@ -129,7 +129,10 @@ A version only works with the dictionary it expects: run the upgrade scripts bet
 one, and replace the executable at the same time. The scripts stop, and change nothing, on a dictionary
 that is not at the version they expect; each runs in one transaction.
 
-- From 0.3.0: replace the executable. The dictionary stays as it is.
+- From 0.3.0, 0.4.0 or 0.4.1: stop the MCP server, then replace the executable. The dictionary stays as it
+  is, and so do the connections and the logins. Since 0.5.0, `use_connection` is named
+  `list_connections`, and `use_export_folder` is named `list_export_folders`. Your client may ask you to
+  allow them again.
 - From 0.2.0: run `Upgrade-0.3.0.sql` once, as an administrator. It adds `max_rows` to the views,
   empty, so every view keeps the default of the server. The procedures stay as they are.
 - From 0.1.0: run `Upgrade-0.2.0.sql`, then `Create-FacetsDictionaryProcedures.sql`, then

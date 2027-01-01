@@ -4,7 +4,10 @@ All notable changes to this project are documented in this file. The format foll
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.5.0] - 2027-01-01
+
+Each call names the database it works on, and the server can be limited to one database. Several
+conversations can share one server without moving the target of one another.
 
 ### Added
 
@@ -47,6 +50,16 @@ All notable changes to this project are documented in this file. The format foll
   file, and the server never saw the connection.
 - Exports of the same label sent together to the same folder each get their file. They chose the same
   name, and all but one failed.
+
+### Upgrading from 0.4.1
+
+Stop every instance, then replace the executable. The dictionary stays as it is, and so do the
+connections and the logins already created.
+
+Two tools have a new name: `use_connection` is now `list_connections`, and `use_export_folder` is now
+`list_export_folders`. A client that keeps permissions by tool name asks for them again. Instructions you
+wrote for your agent that name the old tools need to change. With a connection that names a server only,
+the agent now gives the database in each call.
 
 ## [0.4.1] - 2026-12-22
 
