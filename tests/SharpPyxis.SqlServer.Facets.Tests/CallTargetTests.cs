@@ -72,6 +72,18 @@ public sealed class CallTargetTests : IDisposable
         Assert.Equal(unnamed, await ListViews(tools));
     }
 
+    // LocalDB makes its owner sysadmin: the answer for a restricted login is checked on its text alone.
+    [Fact]
+    public void List_connections_always_says_what_is_known_of_the_rights()
+    {
+        var tools = SeveralConnections(out var store);
+        store.Add(ServerOnly with { Label = "Gone", Database = "no_such_database" });
+
+        Assert.Contains("\nRights: This login is an administrator (sysadmin)", tools.ListConnections("Demo"));
+        Assert.Contains("\nRights: not checked, the connection or the query failed.", tools.ListConnections("Gone"));
+        Assert.StartsWith("nothing shows that the login is an administrator", LoginCheck.Describe(new LoginRights(Checked: true, Reason: null)));
+    }
+
     // master holds no dictionary: its calls fail, and say so under its own name.
     [Fact]
     public async Task Calls_sent_together_each_reach_their_own_target()

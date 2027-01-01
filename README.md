@@ -61,8 +61,9 @@ only, never the reverse. Opening a column to queries, or showing a hidden view a
 the dictionary under the login of the designer, which the login of the server has no right to make.
 
 An administrator login, `sysadmin` or `db_owner`, reads everything: the server says so when such a
-login is declared, and again in the first result that comes from each database. The `list_connections`
-tool repeats it every time it is asked about a connection.
+login is declared, and again in the first result that comes from each database. Asked about a database,
+the `list_connections` tool always says what it knows of the rights: the login is an administrator,
+nothing shows that it is, or the check could not be made.
 
 ## The database
 

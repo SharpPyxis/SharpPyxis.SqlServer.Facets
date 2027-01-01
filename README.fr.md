@@ -64,8 +64,9 @@ une vue cachée, est une mise à jour du dictionnaire sous le login du concepteu
 serveur n'a pas le droit de faire.
 
 Un login administrateur, `sysadmin` ou `db_owner`, lit tout : le serveur le dit quand un tel login est
-déclaré, et encore dans le premier résultat qui vient de chaque base. L'outil `list_connections` le
-répète chaque fois qu'on l'interroge sur une connexion.
+déclaré, et encore dans le premier résultat qui vient de chaque base. Interrogé sur une base, l'outil
+`list_connections` dit toujours ce qu'il sait des droits : le login est administrateur, rien ne montre
+qu'il l'est, ou la vérification n'a pas pu se faire.
 
 ## La base
 

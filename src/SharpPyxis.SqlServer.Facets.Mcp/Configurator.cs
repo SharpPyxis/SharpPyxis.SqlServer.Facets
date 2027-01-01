@@ -278,7 +278,7 @@ internal static class Configurator
             Console.WriteLine("ok.");
 
             // Said here first: the person choosing the login is reading, and this is where it is chosen.
-            if (LoginCheck.Check(connection) is { } reason)
+            if (LoginCheck.Check(connection).Reason is { } reason)
                 Console.WriteLine($"  Warning: {LoginCheck.Warning(reason)}");
 
             return true;

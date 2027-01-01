@@ -40,7 +40,7 @@ internal sealed partial class FacetsTools(FacetsSettings settings, ConnectionSto
         "Database to work on, required for a connection that names a server only.";
 
     /// <summary>The warning when the login of a limited server is an administrator; null otherwise.</summary>
-    public string? AdministratorWarning => _limited?.AdministratorWarning;
+    public string? AdministratorWarning => _limited?.Rights.Reason is { } reason ? LoginCheck.Warning(reason) : null;
 
     /// <summary>
     /// Builds the tools with the connections appended to each description. A client that runs several
@@ -197,7 +197,7 @@ internal sealed partial class FacetsTools(FacetsSettings settings, ConnectionSto
         if (string.IsNullOrWhiteSpace(connection) && database is not { Length: > 0 } && LoadConnections() is { Count: > 0 } all)
             return "Available connections:\n" + string.Join('\n', all.Select(entry => $"{entry.Id}\t{entry.Describe()}"));
 
-        return TryResolve(connection, database, out var target, out var unresolved) ? target.Introduce() : unresolved;
+        return TryResolve(connection, database, out var target, out var unresolved) ? target.Introduce(asked: true) : unresolved;
     }
 
     // By default every login may read the names of all databases (VIEW ANY DATABASE is granted to
@@ -290,7 +290,7 @@ internal sealed partial class FacetsTools(FacetsSettings settings, ConnectionSto
     public async Task<string> TargetInfo(CancellationToken cancellationToken) => $"""
         Version: {Version}
         Target: {_limited!.Describe()}
-        Rights: {AdministratorWarning ?? "nothing shows that the login is an administrator."}
+        Rights: {LoginCheck.Describe(_limited.Rights)}
         Rows returned by a query, at most: {settings.MaxRows}, unless the view sets its own
         Exports: {await ExportsGoToAsync(cancellationToken)}
         """.Replace("\r\n", "\n");
@@ -330,7 +330,7 @@ internal sealed partial class FacetsTools(FacetsSettings settings, ConnectionSto
     {
         // Checked on first use, so that the target of a limited server never holds the handshake on a
         // round trip to the instance.
-        private Lazy<string?>? _administrator;
+        private LoginRights? _rights;
 
         private int _announced;
 
@@ -344,11 +344,22 @@ internal sealed partial class FacetsTools(FacetsSettings settings, ConnectionSto
         /// <summary>The root its exports go under.</summary>
         public string ExportRoot => ExportLocation.Root(Entry, Database);
 
-        /// <summary>The warning when this login is an administrator; null otherwise.</summary>
-        public string? AdministratorWarning =>
-            (_administrator ??= new(() => LoginCheck.Check(ConnectionString))).Value is { } reason
-                ? LoginCheck.Warning(reason)
-                : null;
+        /// <summary>What is known of the rights of this login.</summary>
+        // Kept once known only: a check that failed is made again, instead of passing for a clean answer.
+        public LoginRights Rights
+        {
+            get
+            {
+                if (_rights is { } known)
+                    return known;
+
+                var rights = LoginCheck.Check(ConnectionString);
+                if (rights.Checked)
+                    _rights = rights;
+
+                return rights;
+            }
+        }
 
         public string Describe() =>
             Entry.Database == Database ? Entry.Describe() : $"{Entry.Describe()} on {Database}";
@@ -359,12 +370,22 @@ internal sealed partial class FacetsTools(FacetsSettings settings, ConnectionSto
         // Line endings are normalised here, once, for everything the tools return.
         public string Stamp(string body)
         {
-            var heading = Announces && Interlocked.Exchange(ref _announced, 1) == 0 ? Introduce() : $"[{Describe()}]";
+            var heading = Announces && Interlocked.Exchange(ref _announced, 1) == 0 ? Introduce(asked: false) : $"[{Describe()}]";
             return $"{heading}\n{body}".Replace("\r\n", "\n");
         }
 
-        /// <summary>The target and what holds for the whole of it, each time it is asked.</summary>
-        public string Introduce() =>
-            AdministratorWarning is { } warning ? $"[{Describe()}]\n{warning}\n{FirstNote}" : $"[{Describe()}]\n{FirstNote}";
+        /// <summary>
+        /// The target and what holds for the whole of it. When <paramref name="asked"/>, it always says what
+        /// is known of the rights; at the head of a result nobody asked them for, only what deserves a warning.
+        /// </summary>
+        public string Introduce(bool asked)
+        {
+            var rights = Rights;
+            var said = asked ? $"Rights: {LoginCheck.Describe(rights)}\n"
+                : rights.Reason is { } reason ? $"{LoginCheck.Warning(reason)}\n"
+                : string.Empty;
+
+            return $"[{Describe()}]\n{said}{FirstNote}";
+        }
     }
 }

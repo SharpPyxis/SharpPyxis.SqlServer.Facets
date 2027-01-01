@@ -4,6 +4,17 @@ All notable changes to this project are documented in this file. The format foll
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- `list_connections`, asked about a database, always says what is known of the rights of the login. It
+  spoke only when the login was an administrator: its silence could mean that nothing was found, or that
+  the check had failed.
+- `server_info`, on a server limited to one connection, says when the rights could not be checked, and
+  the next call checks again. It answered that nothing showed an administrator, and kept that
+  answer until the server was restarted.
+
 ## [0.5.0] - 2027-01-01
 
 Each call names the database it works on, and the server can be limited to one database. Several

@@ -158,6 +158,15 @@ public sealed class TargetTests : IDisposable
     }
 
     [Fact]
+    public async Task Server_info_says_when_the_rights_could_not_be_checked()
+    {
+        var unreachable = new FacetsTools(Settings().LimitedTo(Demo with { Database = "no_such_database" }), Store());
+
+        Assert.Contains("Rights: not checked, the connection or the query failed.",
+            await unreachable.TargetInfo(TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
     public void Each_target_has_its_folder_of_published_files_whatever_its_label_and_its_password()
     {
         var open = new PublicationSettings(new Uri("http://127.0.0.1:5190"), new Uri("https://gateway.example/files"), @"C:\published\5190");
