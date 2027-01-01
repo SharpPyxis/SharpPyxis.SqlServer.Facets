@@ -80,10 +80,16 @@ in detail, and says what it needs before it runs.
    procedures, the way an agent would do it. Its columns are opened the way a designer would, all
    but an e-mail.
 4. `Create-FacetsLogin.sql` creates the login, in SQLCMD mode, and grants its role the three rights
-   above.
+   above. It asks for two values, the database and the password, and names the login after the database:
+   for a database named `demo`, the login is `facets_mcp_demo`.
 5. `Verify-FacetsRights.sql` runs **as that login** and gives six verdicts: it sees the views of
    `facets`, reads a view and no table, reads the dictionary, writes it through the procedures only,
    writes nothing else, and is not an administrator. Run it after a first view exists in `facets`.
+
+A login belongs to the whole instance, and it only enters the databases where it has a user.
+`Create-FacetsLogin.sql` creates this user in one database only. To expose a second database, run the
+same scripts for it: `Create-FacetsLogin.sql` creates a second login, which cannot enter the first
+database. A connection declared with the wrong database is then refused by SQL Server.
 
 Then write your views in the schema `facets`, one per question the agent should answer, with or
 without SchemaMcp; run `refresh_catalog`; and annotate them, in SQL or by telling the agent what

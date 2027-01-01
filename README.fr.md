@@ -83,10 +83,16 @@ commenté en détail et dit ce qu'il attend avant de tourner.
    annoté par les procédures, comme un agent le ferait. Ses colonnes sont ouvertes comme un
    concepteur le ferait, toutes sauf un e-mail.
 4. `Create-FacetsLogin.sql` crée le login, en mode SQLCMD, et accorde à son rôle les trois droits
-   ci-dessus.
+   ci-dessus. Il demande deux valeurs, la base et le mot de passe, et nomme le login d'après la base :
+   pour une base nommée `demo`, le login est `facets_mcp_demo`.
 5. `Verify-FacetsRights.sql` tourne **sous ce login** et rend six verdicts : il voit les vues de
    `facets`, lit une vue et aucune table, lit le dictionnaire, ne l'écrit que par les procédures,
    n'écrit rien d'autre, et n'est pas administrateur. À passer après une première vue dans `facets`.
+
+Un login appartient à toute l'instance, et il n'entre que dans les bases où il a un utilisateur.
+`Create-FacetsLogin.sql` crée cet utilisateur dans une seule base. Pour exposer une deuxième base, passez
+les mêmes scripts pour elle : `Create-FacetsLogin.sql` crée un deuxième login, qui ne peut pas entrer dans
+la première. Une connexion déclarée avec la mauvaise base est alors refusée par SQL Server.
 
 Écrivez ensuite vos vues dans le schéma `facets`, une par question que l'agent doit savoir traiter,
 avec ou sans SchemaMcp ; passez `refresh_catalog` ; et annotez-les, en SQL ou en disant à l'agent ce

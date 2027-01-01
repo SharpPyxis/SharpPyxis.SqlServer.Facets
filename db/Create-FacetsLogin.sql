@@ -30,28 +30,31 @@
 --   3. Run it as a login allowed to create logins and users: in practice, an administrator of the
 --      instance.
 --
---   4. Run it in SQLCMD mode. The four :setvar lines below are commands of sqlcmd, not T-SQL. SSMS
+--   4. Run it in SQLCMD mode. The two :setvar lines below are commands of sqlcmd, not T-SQL. SSMS
 --      understands them only in SQLCMD mode (menu Query > SQLCMD Mode). Without it, the script stops on
 --      its first line, and nothing is created.
 --
---   5. Change the four values below. The names are examples. The password must be yours: it is checked
---      against the password policy of Windows.
+--   5. Change the two values below: the database, and a password of yours, which is checked against the
+--      password policy of Windows. The login is named after the database: facets_mcp_demo for a
+--      database named demo.
+--
+-- To expose several databases, run the script once for each: every database gets a login of its own,
+-- which cannot enter the others.
 --
 -- After running it, connect to the database as the new login, and run Verify-FacetsRights.sql. That
 -- script checks what the login can and cannot do. This one, run by an administrator, cannot tell.
 
-:setvar Login    facets_mcp
-:setvar Password "Change-this-password-1"
-:setvar Role     facets_agent
 :setvar Database demo
+:setvar Password "Change-this-password-1"
 
 -- 1. The login. It is created at the level of the instance, in master, and it is what opens a
 --    connection. check_policy applies the password rules of Windows, such as length and complexity.
 --    default_database is the database a connection lands in when it names none.
+--    The name carries the database, since logins are shared by the whole instance.
 use master;
 go
 
-create login [$(Login)]
+create login [facets_mcp_$(Database)]
     with password = N'$(Password)', check_policy = on, default_database = [$(Database)];
 go
 
@@ -60,14 +63,14 @@ go
 use [$(Database)];
 go
 
-create user [$(Login)] for login [$(Login)];
+create user [facets_mcp_$(Database)] for login [facets_mcp_$(Database)];
 go
 
 -- 3. A role holds the rights, and the user becomes a member of it. When another account needs the same
 --    access, such as a second login or a Windows account, it joins the role, and no new right has to be
 --    granted or reviewed.
-create role [$(Role)];
-alter role [$(Role)] add member [$(Login)];
+create role [facets_agent];
+alter role [facets_agent] add member [facets_mcp_$(Database)];
 go
 
 -- 4. The three rights granted, each on a whole schema, so that a view or a procedure added later is
@@ -79,9 +82,9 @@ go
 --
 --    SELECT on facets_dict: the dictionary, read to compose the SQL and to tell the agent what a view
 --    and a column mean. EXECUTE on facets_dict: its procedures, the only way the dictionary is written.
-grant select on schema::[facets] to [$(Role)];
-grant select on schema::[facets_dict] to [$(Role)];
-grant execute on schema::[facets_dict] to [$(Role)];
+grant select on schema::[facets] to [facets_agent];
+grant select on schema::[facets_dict] to [facets_agent];
+grant execute on schema::[facets_dict] to [facets_agent];
 go
 
 -- 5. The only writes left open by the default rights of a database. When database diagrams are used in
@@ -94,16 +97,16 @@ go
 --    No other deny, on purpose. A deny on the whole database would also refuse the catalog views of the
 --    sys schema, which the procedure refresh_catalog reads. Rights that your database grants to public
 --    beyond the defaults stay granted, and the verification script lists what it finds.
-if object_id(N'dbo.sp_creatediagram') is not null deny execute on dbo.sp_creatediagram to [$(Role)];
-if object_id(N'dbo.sp_alterdiagram') is not null deny execute on dbo.sp_alterdiagram to [$(Role)];
-if object_id(N'dbo.sp_renamediagram') is not null deny execute on dbo.sp_renamediagram to [$(Role)];
-if object_id(N'dbo.sp_dropdiagram') is not null deny execute on dbo.sp_dropdiagram to [$(Role)];
+if object_id(N'dbo.sp_creatediagram') is not null deny execute on dbo.sp_creatediagram to [facets_agent];
+if object_id(N'dbo.sp_alterdiagram') is not null deny execute on dbo.sp_alterdiagram to [facets_agent];
+if object_id(N'dbo.sp_renamediagram') is not null deny execute on dbo.sp_renamediagram to [facets_agent];
+if object_id(N'dbo.sp_dropdiagram') is not null deny execute on dbo.sp_dropdiagram to [facets_agent];
 go
 
--- To undo what this script created, as an administrator, with your own names:
+-- To undo what this script created, as an administrator, with the name of your database:
 --
 --     use [your_database];
---     drop user [facets_mcp];
+--     drop user [facets_mcp_your_database];
 --     drop role [facets_agent];
 --     use master;
---     drop login [facets_mcp];
+--     drop login [facets_mcp_your_database];
