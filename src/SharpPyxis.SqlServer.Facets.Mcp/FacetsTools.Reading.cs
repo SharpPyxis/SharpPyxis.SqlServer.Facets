@@ -9,11 +9,6 @@ namespace SharpPyxis.SqlServer.Facets.Mcp;
 // every call, one round trip, so that an annotation made between two calls is seen.
 internal sealed partial class FacetsTools
 {
-    // Not an error: the state of a session that has not chosen yet, and what to do about it.
-    internal const string NoConnection =
-        "No database is chosen yet, so this call did nothing. Call use_connection to see the connections; "
-        + "when there are several, ask the user which one to work on.";
-
     /// <summary>The names of the levels, aggregations, operators and order targets as the tools take them.</summary>
     internal static readonly Dictionary<string, DateLevel> Levels =
         Enum.GetValues<DateLevel>().ToDictionary(level => level.ToString().ToLowerInvariant(), level => level, StringComparer.OrdinalIgnoreCase);
@@ -32,21 +27,24 @@ internal sealed partial class FacetsTools
     [Description("Lists the views of the SQL Server database an agent may query, with what each one is and the "
                + "questions it answers. Call it first, before choosing a view for a query; call describe_view "
                + "for the columns of one.")]
-    public async Task<string> ListViews(CancellationToken cancellationToken)
+    public async Task<string> ListViews(
+        [Description(ConnectionParameter)] string? connection = null,
+        [Description(DatabaseParameter)] string? database = null,
+        CancellationToken cancellationToken = default)
     {
-        if (await ActiveAsync(cancellationToken) is not { } active)
-            return NoConnection;
+        if (!TryResolve(connection, database, out var target, out var unresolved))
+            return unresolved;
 
-        var catalog = await ReadCatalogAsync(active, cancellationToken);
+        var catalog = await ReadCatalogAsync(target, cancellationToken);
         if (catalog.Views.Count == 0)
-            return active.Stamp("No view is exposed to the agent yet: the owner writes views in the schema facets, "
+            return target.Stamp("No view is exposed to the agent yet: the owner writes views in the schema facets, "
                                 + "runs refresh_catalog, annotates them, and opens the columns to query.");
 
         var report = new StringBuilder("view\tlabel\tanswers\n");
         foreach (var view in catalog.Views)
             report.Append(view.Name).Append('\t').Append(view.Label).Append('\t').Append(view.Answers).Append('\n');
 
-        return active.Stamp(report.ToString());
+        return target.Stamp(report.ToString());
     }
 
     /// <summary>Describes one view: its columns, what each allows, the values of its codes, the questions asked about it.</summary>
@@ -58,14 +56,16 @@ internal sealed partial class FacetsTools
                + "describes.")]
     public async Task<string> DescribeView(
         [Description("Name of the view, as list_views gives it.")] string view,
-        CancellationToken cancellationToken)
+        [Description(ConnectionParameter)] string? connection = null,
+        [Description(DatabaseParameter)] string? database = null,
+        CancellationToken cancellationToken = default)
     {
-        if (await ActiveAsync(cancellationToken) is not { } active)
-            return NoConnection;
+        if (!TryResolve(connection, database, out var target, out var unresolved))
+            return unresolved;
 
-        var catalog = await ReadCatalogAsync(active, cancellationToken);
+        var catalog = await ReadCatalogAsync(target, cancellationToken);
         if (catalog.FindView(view) is not { } found)
-            return active.Stamp($"The catalog has no view '{view}'. Views: {string.Join(", ", catalog.Views.Select(v => v.Name))}.");
+            return target.Stamp($"The catalog has no view '{view}'. Views: {string.Join(", ", catalog.Views.Select(v => v.Name))}.");
 
         var report = new StringBuilder();
         report.Append($"View {found.Name}: {found.Label}\n");
@@ -95,7 +95,7 @@ internal sealed partial class FacetsTools
         AppendQuestions(report, "Questions about this view", catalog.Questions.Where(question =>
             string.Equals(question.ViewName, found.Name, StringComparison.OrdinalIgnoreCase)));
 
-        return active.Stamp(report.ToString());
+        return target.Stamp(report.ToString());
     }
 
     /// <summary>Returns the note of domain and the general questions.</summary>
@@ -103,17 +103,20 @@ internal sealed partial class FacetsTools
     [Description("Returns what the owner of the SQL Server database wrote for the agent about the data as a whole: "
                + "the business, the conventions, the calendar; and the questions already asked about the data in "
                + "general, with their answers. Call it at the start of a session, before any query.")]
-    public async Task<string> ReadDomainNote(CancellationToken cancellationToken)
+    public async Task<string> ReadDomainNote(
+        [Description(ConnectionParameter)] string? connection = null,
+        [Description(DatabaseParameter)] string? database = null,
+        CancellationToken cancellationToken = default)
     {
-        if (await ActiveAsync(cancellationToken) is not { } active)
-            return NoConnection;
+        if (!TryResolve(connection, database, out var target, out var unresolved))
+            return unresolved;
 
-        var catalog = await ReadCatalogAsync(active, cancellationToken);
+        var catalog = await ReadCatalogAsync(target, cancellationToken);
         var report = new StringBuilder();
         report.Append(catalog.DomainNote.Length > 0 ? catalog.DomainNote : "(No note of domain yet: the owner writes one with write_domain_note.)").Append('\n');
 
         AppendQuestions(report, "General questions", catalog.Questions.Where(question => question.ViewName is null));
-        return active.Stamp(report.ToString());
+        return target.Stamp(report.ToString());
     }
 
     /// <summary>Runs an aggregated query on one view.</summary>
@@ -135,20 +138,22 @@ internal sealed partial class FacetsTools
         QueryOrder[]? orderBy = null,
         [Description("How many rows at most. The view caps it, as describe_view gives it; it cannot be raised above the cap.")]
         int? top = null,
+        [Description(ConnectionParameter)] string? connection = null,
+        [Description(DatabaseParameter)] string? database = null,
         CancellationToken cancellationToken = default)
     {
-        if (await ActiveAsync(cancellationToken) is not { } active)
-            return NoConnection;
+        if (!TryResolve(connection, database, out var target, out var unresolved))
+            return unresolved;
 
         var faults = new List<string>();
         var request = BuildRequest(view, dimensions, measures, filters, orderBy, top, faults);
 
         if (faults.Count > 0)
-            return active.Stamp("Refused: " + string.Join(" ", faults));
+            return target.Stamp("Refused: " + string.Join(" ", faults));
 
-        using var connection = new SqlConnection(active.ConnectionString);
-        await connection.OpenAsync(cancellationToken);
-        var catalog = await CatalogReader.ReadAsync(connection, cancellationToken);
+        using var sqlConnection = new SqlConnection(target.ConnectionString);
+        await sqlConnection.OpenAsync(cancellationToken);
+        var catalog = await CatalogReader.ReadAsync(sqlConnection, cancellationToken);
 
         ComposedQuery composed;
         try
@@ -157,10 +162,10 @@ internal sealed partial class FacetsTools
         }
         catch (QueryRefusedException refusal)
         {
-            return active.Stamp("Refused: " + string.Join(" ", refusal.Faults));
+            return target.Stamp("Refused: " + string.Join(" ", refusal.Faults));
         }
 
-        var result = await QueryRunner.RunAsync(connection, composed, cancellationToken);
+        var result = await QueryRunner.RunAsync(sqlConnection, composed, cancellationToken);
 
         var report = new StringBuilder(result.ToTsv());
         var units = composed.Columns
@@ -170,7 +175,7 @@ internal sealed partial class FacetsTools
         if (units.Count > 0)
             report.Append("Units: ").AppendJoin(", ", units).Append('\n');
 
-        return active.Stamp(report.ToString());
+        return target.Stamp(report.ToString());
     }
 
     // The request as query and query_to_file both take it. A word the server does not know is a fault,
@@ -189,11 +194,11 @@ internal sealed partial class FacetsTools
         Top = top,
     };
 
-    private static async Task<Catalog> ReadCatalogAsync(ActiveConnection active, CancellationToken cancellationToken)
+    private static async Task<Catalog> ReadCatalogAsync(DatabaseTarget target, CancellationToken cancellationToken)
     {
-        using var connection = new SqlConnection(active.ConnectionString);
-        await connection.OpenAsync(cancellationToken);
-        return await CatalogReader.ReadAsync(connection, cancellationToken);
+        using var sqlConnection = new SqlConnection(target.ConnectionString);
+        await sqlConnection.OpenAsync(cancellationToken);
+        return await CatalogReader.ReadAsync(sqlConnection, cancellationToken);
     }
 
     // A word the request does not know is a fault with the words it may use; null means "not given".

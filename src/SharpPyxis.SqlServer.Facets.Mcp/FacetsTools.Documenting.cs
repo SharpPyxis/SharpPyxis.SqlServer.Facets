@@ -21,13 +21,15 @@ internal sealed partial class FacetsTools
         [Description("What the view is, in a few words.")] string? label = null,
         [Description("The questions the view answers, in the words of a request.")] string? answers = null,
         [Description("True hides the view from the agent. Only the designer of the database shows a hidden view again.")] bool? hide = null,
+        [Description(ConnectionParameter)] string? connection = null,
+        [Description(DatabaseParameter)] string? database = null,
         CancellationToken cancellationToken = default) =>
         RunProcedureAsync("facets_dict.annotate_view", new()
         {
             ["@view_name"] = view, ["@author"] = Author(server), ["@label"] = label, ["@answers"] = answers,
             // A false is a request to show the view again: passed on, so that the procedure refuses it in words.
             ["@is_exposed_to_model"] = hide is { } hidden ? !hidden : null,
-        }, $"View '{view}' annotated. describe_view shows it as it is now.", cancellationToken);
+        }, $"View '{view}' annotated. describe_view shows it as it is now.", connection, database, cancellationToken);
 
     /// <summary>Sets what a column is: its nature first, then what the nature allows.</summary>
     [McpServerTool(Name = "annotate_column", Idempotent = true, Destructive = false)]
@@ -46,17 +48,21 @@ internal sealed partial class FacetsTools
         [Description("What the stored value is divided by before it is shown: 100 for cents stored as integers. Amounts and quantities only.")] decimal? divisor = null,
         [Description("True makes the column export only: its values may go to an exported file, never to a result. "
                    + "Only the designer of the database opens a column to queries.")] bool? exportOnly = null,
+        [Description(ConnectionParameter)] string? connection = null,
+        [Description(DatabaseParameter)] string? database = null,
         CancellationToken cancellationToken = default)
     {
         if (nature is { Length: > 0 } && NatureRules.Parse(nature) is null)
-            return Task.FromResult(_active?.Stamp(UnknownNature(nature)) ?? NoConnection);
+            return Task.FromResult(TryResolve(connection, database, out var target, out var unresolved)
+                ? target.Stamp(UnknownNature(nature))
+                : unresolved);
 
         return RunProcedureAsync("facets_dict.annotate_column", new()
         {
             ["@view_name"] = view, ["@column_name"] = column, ["@author"] = Author(server),
             ["@label"] = label, ["@description"] = description, ["@nature_code"] = nature?.ToLowerInvariant(),
             ["@unit"] = unit, ["@divisor"] = divisor, ["@is_export_only"] = exportOnly,
-        }, $"Column '{column}' of '{view}' annotated. describe_view shows it as it is now.", cancellationToken);
+        }, $"Column '{column}' of '{view}' annotated. describe_view shows it as it is now.", connection, database, cancellationToken);
     }
 
     /// <summary>Sets the meaning of one value of a code column.</summary>
@@ -71,12 +77,14 @@ internal sealed partial class FacetsTools
         [Description("The value as stored in the column.")] string value,
         [Description("What the value means, in a few words.")] string? label = null,
         [Description("What the agent must know about it.")] string? description = null,
+        [Description(ConnectionParameter)] string? connection = null,
+        [Description(DatabaseParameter)] string? database = null,
         CancellationToken cancellationToken = default) =>
         RunProcedureAsync("facets_dict.annotate_value", new()
         {
             ["@view_name"] = view, ["@column_name"] = column, ["@code_value"] = value, ["@author"] = Author(server),
             ["@label"] = label, ["@description"] = description,
-        }, $"Value '{value}' of '{column}' annotated.", cancellationToken);
+        }, $"Value '{value}' of '{column}' annotated.", connection, database, cancellationToken);
 
     /// <summary>Replaces the note of domain.</summary>
     [McpServerTool(Name = "write_domain_note", Idempotent = true, Destructive = false)]
@@ -86,9 +94,11 @@ internal sealed partial class FacetsTools
     public Task<string> WriteDomainNote(
         McpServer server,
         [Description("The whole note, at most 4000 characters.")] string note,
+        [Description(ConnectionParameter)] string? connection = null,
+        [Description(DatabaseParameter)] string? database = null,
         CancellationToken cancellationToken = default) =>
         RunProcedureAsync("facets_dict.write_domain_note", new() { ["@note"] = note, ["@author"] = Author(server) },
-            "Note of domain written.", cancellationToken);
+            "Note of domain written.", connection, database, cancellationToken);
 
     /// <summary>Records a question for the owner of the data.</summary>
     [McpServerTool(Name = "ask_question", Idempotent = false, Destructive = false)]
@@ -100,25 +110,27 @@ internal sealed partial class FacetsTools
         [Description("The question, as the owner of the data will read it.")] string question,
         [Description("The view the question is about, if any.")] string? view = null,
         [Description("The column the question is about, if any; its view is then required.")] string? column = null,
+        [Description(ConnectionParameter)] string? connection = null,
+        [Description(DatabaseParameter)] string? database = null,
         CancellationToken cancellationToken = default)
     {
-        if (await ActiveAsync(cancellationToken) is not { } active)
-            return NoConnection;
+        if (!TryResolve(connection, database, out var target, out var unresolved))
+            return unresolved;
 
         try
         {
-            using var connection = new SqlConnection(active.ConnectionString);
-            await connection.OpenAsync(cancellationToken);
-            using var command = Procedure(connection, "facets_dict.ask_question", new()
+            using var sqlConnection = new SqlConnection(target.ConnectionString);
+            await sqlConnection.OpenAsync(cancellationToken);
+            using var command = Procedure(sqlConnection, "facets_dict.ask_question", new()
             {
                 ["@question"] = question, ["@author"] = Author(server), ["@view_name"] = view, ["@column_name"] = column,
             });
             var id = await command.ExecuteScalarAsync(cancellationToken);
-            return active.Stamp($"Question #{id} recorded. The owner answers it with answer_question; describe_view and read_domain_note show it meanwhile.");
+            return target.Stamp($"Question #{id} recorded. The owner answers it with answer_question; describe_view and read_domain_note show it meanwhile.");
         }
         catch (SqlException exception)
         {
-            return active.Stamp(Explain(exception));
+            return target.Stamp(Explain(exception));
         }
     }
 
@@ -130,11 +142,13 @@ internal sealed partial class FacetsTools
         McpServer server,
         [Description("The id of the question, as ask_question, describe_view or read_domain_note give it.")] long questionId,
         [Description("The answer, in the words of the user.")] string answer,
+        [Description(ConnectionParameter)] string? connection = null,
+        [Description(DatabaseParameter)] string? database = null,
         CancellationToken cancellationToken = default) =>
         RunProcedureAsync("facets_dict.answer_question", new()
         {
             ["@question_id"] = questionId, ["@answer"] = answer, ["@author"] = Author(server),
-        }, $"Question #{questionId} answered.", cancellationToken);
+        }, $"Question #{questionId} answered.", connection, database, cancellationToken);
 
     /// <summary>Aligns the dictionary on the views of the schema facets.</summary>
     [McpServerTool(Name = "refresh_catalog", Idempotent = true, Destructive = false)]
@@ -142,24 +156,28 @@ internal sealed partial class FacetsTools
                + "column seen for the first time gets its entry, one that disappeared is quarantined with its "
                + "annotations kept, nothing is deleted. Call it when the user says a view was written, changed or "
                + "dropped. Returns the counts.")]
-    public Task<string> RefreshCatalog(McpServer server, CancellationToken cancellationToken = default) =>
-        RefreshCatalogAsync(Author(server), cancellationToken);
+    public Task<string> RefreshCatalog(
+        McpServer server,
+        [Description(ConnectionParameter)] string? connection = null,
+        [Description(DatabaseParameter)] string? database = null,
+        CancellationToken cancellationToken = default) =>
+        RefreshCatalogAsync(Author(server), connection, database, cancellationToken);
 
     // Apart from the tool, so that the tests run it without a protocol: the author is given, not read.
-    internal async Task<string> RefreshCatalogAsync(string author, CancellationToken cancellationToken)
+    internal async Task<string> RefreshCatalogAsync(string author, string? connection, string? database, CancellationToken cancellationToken)
     {
-        if (await ActiveAsync(cancellationToken) is not { } active)
-            return NoConnection;
+        if (!TryResolve(connection, database, out var target, out var unresolved))
+            return unresolved;
 
         try
         {
-            using var connection = new SqlConnection(active.ConnectionString);
-            await connection.OpenAsync(cancellationToken);
-            using var command = Procedure(connection, "facets_dict.refresh_catalog", new() { ["@author"] = author });
+            using var sqlConnection = new SqlConnection(target.ConnectionString);
+            await sqlConnection.OpenAsync(cancellationToken);
+            using var command = Procedure(sqlConnection, "facets_dict.refresh_catalog", new() { ["@author"] = author });
             using var reader = await command.ExecuteReaderAsync(cancellationToken);
             await reader.ReadAsync(cancellationToken);
 
-            return active.Stamp(
+            return target.Stamp(
                 $"Views: {reader.GetInt32(1)} present, {reader.GetInt32(0)} added, {reader.GetInt32(2)} quarantined. "
                 + $"Columns: {reader.GetInt32(4)} present, {reader.GetInt32(3)} added, {reader.GetInt32(5)} quarantined. "
                 + "A new view or column has no label and no nature yet: annotate it. A new column is also export only, and "
@@ -167,26 +185,28 @@ internal sealed partial class FacetsTools
         }
         catch (SqlException exception)
         {
-            return active.Stamp(Explain(exception));
+            return target.Stamp(Explain(exception));
         }
     }
 
-    private async Task<string> RunProcedureAsync(string procedure, Dictionary<string, object?> parameters, string done, CancellationToken cancellationToken)
+    private async Task<string> RunProcedureAsync(
+        string procedure, Dictionary<string, object?> parameters, string done, string? connection, string? database,
+        CancellationToken cancellationToken)
     {
-        if (await ActiveAsync(cancellationToken) is not { } active)
-            return NoConnection;
+        if (!TryResolve(connection, database, out var target, out var unresolved))
+            return unresolved;
 
         try
         {
-            using var connection = new SqlConnection(active.ConnectionString);
-            await connection.OpenAsync(cancellationToken);
-            using var command = Procedure(connection, procedure, parameters);
+            using var sqlConnection = new SqlConnection(target.ConnectionString);
+            await sqlConnection.OpenAsync(cancellationToken);
+            using var command = Procedure(sqlConnection, procedure, parameters);
             await command.ExecuteNonQueryAsync(cancellationToken);
-            return active.Stamp(done);
+            return target.Stamp(done);
         }
         catch (SqlException exception)
         {
-            return active.Stamp(Explain(exception));
+            return target.Stamp(Explain(exception));
         }
     }
 

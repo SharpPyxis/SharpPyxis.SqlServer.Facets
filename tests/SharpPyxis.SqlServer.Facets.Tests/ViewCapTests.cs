@@ -21,7 +21,7 @@ public sealed class ViewCapTests
         var settings = new FacetsSettings(FacetsSettings.DefaultMaxRows, UnusedConfigPath, entry);
         var tools = new FacetsTools(settings, new ConnectionStore(UnusedConfigPath));
 
-        var description = await tools.DescribeView(view, TestContext.Current.CancellationToken);
+        var description = await tools.DescribeView(view, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Contains($"\nRows per query, at most: {cap}\n", description);
     }

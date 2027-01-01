@@ -64,7 +64,8 @@ une vue cachée, est une mise à jour du dictionnaire sous le login du concepteu
 serveur n'a pas le droit de faire.
 
 Un login administrateur, `sysadmin` ou `db_owner`, lit tout : le serveur le dit quand un tel login est
-déclaré, et encore dans le premier résultat après sa sélection.
+déclaré, et encore dans le premier résultat qui vient de chaque base. L'outil `list_connections` le
+répète chaque fois qu'on l'interroge sur une connexion.
 
 ## La base
 
@@ -146,13 +147,13 @@ dont il vient.
 
 | Outil | Ce qu'il fait |
 | --- | --- |
-| `use_connection` | Liste les connexions déclarées, ou en sélectionne une. Pour une connexion qui ne nomme qu'un serveur, propose les bases que le login peut ouvrir, sans celles du système. |
+| `list_connections` | Liste les connexions déclarées. Pour une connexion qui ne nomme qu'un serveur, liste les bases que le login peut ouvrir, sans celles du système. |
 | `server_info` | L'exécutable, sa version, où sont les connexions, les commandes qui les gèrent. Il dit aussi si les exports sont des fichiers ou des liens, et si ces liens répondent. Derrière une passerelle, il ne donne ni chemin ni commande. |
 | `read_domain_note` | Ce que le propriétaire a écrit sur les données dans leur ensemble, et les questions générales avec leurs réponses. |
 | `list_views` | Les vues que l'agent peut interroger, avec ce que chacune est et les questions auxquelles elle répond. |
 | `describe_view` | Les colonnes d'une vue : nature, libellé, description, unité, ce que le serveur permet sur chacune, les valeurs de ses codes, le nombre maximal de lignes d'une requête sur elle, les questions posées dessus. |
 | `query` | Une requête agrégée : une vue, des dimensions, des mesures, des filtres, un tri sur une ou plusieurs colonnes, un top. Les lignes viennent séparées par des tabulations, les montants dans leur unité et au centime, bornées par la vue. |
-| `use_export_folder` | Choisit le dossier où les fichiers s'écrivent, sous la racine de la connexion, ou liste les dossiers déjà présents. Absent quand les fichiers sont donnés par un lien. |
+| `list_export_folders` | Liste les dossiers déjà présents sous la racine d'export d'une connexion. Absent quand les fichiers sont donnés par un lien. |
 | `query_to_file` | La même demande que `query`, écrite en entier dans un fichier CSV. Le modèle reçoit le chemin ou le lien, le nombre de lignes et une description du fichier, jamais les lignes. |
 | `refresh_catalog` | Aligne le dictionnaire sur les vues de `facets` : ajoute ce qui est nouveau, met en quarantaine ce qui a disparu, ne supprime rien. |
 | `annotate_view`, `annotate_column`, `annotate_value` | Écrivent ce qu'une vue, une colonne ou une valeur d'un code signifie. Un paramètre omis ne change rien. Elles peuvent cacher une vue ou passer une colonne en export seulement, jamais l'inverse. |
@@ -193,11 +194,13 @@ avec OneDrive, et les postes gérés par une entreprise le font souvent : les do
 partiraient alors vers un stockage en ligne sans que personne l'ait choisi. Si vous choisissez
 vous-même un dossier synchronisé, les fichiers y vont aussi.
 
-Sous la racine, l'agent choisit un dossier de travail avec `use_export_folder`, nommé d'après le sujet
-en quelques mots. Il garde ce dossier d'un export à l'autre, et repart sans dossier quand vous changez
-de connexion ; sans dossier, les fichiers vont à la racine. L'agent ne peut écrire nulle part
-ailleurs : ses noms perdent tout caractère que Windows refuse dans un nom de fichier, et un nom fait de
-points est refusé. Le serveur ne supprime jamais un fichier : le rangement des dossiers vous revient.
+Sous la racine, l'agent nomme un dossier à chaque export, d'après le sujet en quelques mots. Le serveur
+MCP ne retient aucun dossier d'un export à l'autre : chaque réponse rappelle le nom, et l'agent le
+redonne pour le fichier suivant sur le même sujet. Sans dossier, les fichiers vont à la racine. L'agent
+retrouve les dossiers d'une conversation antérieure avec `list_export_folders`. Il ne peut écrire nulle
+part ailleurs : ses noms perdent tout caractère que Windows refuse dans un nom de fichier, et un nom
+fait de points est refusé. Le serveur ne supprime jamais un fichier : le rangement des dossiers vous
+revient.
 
 ### Ce que le modèle voit, et ce qu'il peut lire
 
@@ -254,8 +257,9 @@ Deux variables d'environnement activent ce mode, et se déclarent ensemble :
   `https://passerelle.example/files/facets` derrière une passerelle. Facets s'en sert pour composer les
   liens et pour reconnaître les requêtes qui lui sont destinées.
 
-Le mode vaut pour toute l'instance : chaque export devient un lien, et l'outil `use_export_folder`
-disparaît. Sans ces deux variables, les fichiers vont sur le poste et Facets n'ouvre aucun port.
+Le mode vaut pour toute l'instance : chaque export devient un lien, l'outil `list_export_folders`
+disparaît, et un export ne prend pas de dossier. Sans ces deux variables, les fichiers vont sur le
+poste et Facets n'ouvre aucun port.
 
 ### Des liens sur votre poste
 
@@ -434,7 +438,7 @@ facets-mcp serve --connection "North sales"
 
 Sans cette option, l'agent travaille sur la connexion que vous demandez, et en change quand vous le lui
 demandez. Cela convient à un poste de travail, où vous travaillez sur plusieurs bases. Avec l'option,
-l'outil `use_connection` n'existe pas, et l'agent n'a pas connaissance des autres connexions. Cela
+l'outil `list_connections` n'existe pas, et l'agent n'a pas connaissance des autres connexions. Cela
 convient à un serveur MCP que plusieurs personnes atteignent par une passerelle : un serveur MCP est
 déclaré pour chaque base, et la passerelle décide qui atteint lequel.
 
@@ -470,15 +474,22 @@ contrôle ci-dessous tranche.
 
 La plupart des clients lisent leur configuration au démarrage. Relancez le vôtre après la déclaration,
 puis demandez à l'agent quelle version du serveur MCP tourne. Pour répondre, l'agent appelle l'outil
-`server_info`, qui rend le chemin de l'exécutable, sa version et la connexion sélectionnée. Si l'agent
-ne trouve pas cet outil, le client n'a pas chargé le serveur MCP.
+`server_info`, qui rend le chemin de l'exécutable et sa version. Si l'agent ne trouve pas cet outil, le
+client n'a pas chargé le serveur MCP.
 
 Le serveur MCP refuse de démarrer quand il reçoit un argument qu'il ne connaît pas, comme une option
 mal orthographiée. Il en écrit la raison sur sa sortie d'erreur, que la plupart des clients conservent
 dans un journal.
 
-Si vous avez déclaré plusieurs connexions, aucune n'est choisie au démarrage. L'agent vous demande
-alors sur quelle base travailler, et il n'en change que lorsque vous le lui demandez.
+Si vous avez déclaré plusieurs connexions, l'agent en nomme une dans chacune de ses demandes : celle que
+vous avez demandée, par son libellé ou son numéro. Vous passez d'une base à une autre en le demandant, et
+une même conversation peut en comparer deux. Le serveur MCP ne retient aucun choix d'une demande à la
+suivante, car une application d'IA peut le partager entre plusieurs conversations. Une demande qui ne
+nomme aucune connexion est refusée, avec la liste de celles qui sont déclarées, et l'agent vous demande
+laquelle utiliser. Rien n'est lu ni écrit en attendant. Chaque résultat nomme la base dont il vient : une
+mauvaise cible se voit tout de suite.
+
+Si vous avez déclaré une seule connexion, et qu'elle nomme sa base, l'agent n'a rien à choisir.
 
 Huit variables d'environnement règlent le serveur MCP, toutes facultatives. Les quatre dernières ne
 servent qu'à [donner les fichiers par un lien](#des-fichiers-donnés-par-un-lien). Une valeur

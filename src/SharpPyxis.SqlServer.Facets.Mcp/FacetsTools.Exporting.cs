@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Globalization;
 using System.Text;
@@ -11,41 +12,28 @@ using ModelContextProtocol.Server;
 namespace SharpPyxis.SqlServer.Facets.Mcp;
 
 // The exports: where they go. The root belongs to the user, declared with configure; the agent only
-// names a working folder under it, one level deep.
+// names a folder under it, one level deep, with each export: remembered, it would be shared by every
+// conversation this process serves.
 internal sealed partial class FacetsTools
 {
-    /// <summary>Chooses the working folder of the exports, or lists the folders already there.</summary>
-    [McpServerTool(Name = "use_export_folder", ReadOnly = true)]
-    [Description("Chooses the folder, under the export root of the connection, where query_to_file writes its "
-               + "files; called without arguments, lists the folders already there and tells which one is in use. "
-               + "Choose one when a subject starts, named after it in a few words, and propose a new one when the "
-               + "subject changes: not at every export. Without one, files go to the root. Changing the "
-               + "connection starts without a folder.")]
-    public async Task<string> UseExportFolder(
-        [Description("Name of the folder, in a few words, such as 'Customers without an order in 2026'. One "
-                   + "level under the root: a path is not accepted. Omit to list the folders.")]
-        string? folder = null,
-        CancellationToken cancellationToken = default)
+    /// <summary>Lists the folders already under the export root of a connection.</summary>
+    [McpServerTool(Name = "list_export_folders", ReadOnly = true, Idempotent = true)]
+    [Description("Lists the folders already under the export root of a SQL Server connection, where query_to_file "
+               + "writes its files. Call it before the first export of a subject, to find the folder an earlier "
+               + "conversation gave it; query_to_file then takes the folder in its own parameter.")]
+    public string ListExportFolders(
+        [Description(ConnectionParameter)] string? connection = null,
+        [Description(DatabaseParameter)] string? database = null)
     {
-        if (await ActiveAsync(cancellationToken) is not { } active)
-            return NoConnection;
+        if (!TryResolve(connection, database, out var target, out var unresolved))
+            return unresolved;
 
-        var root = ExportLocation.Root(active.Entry, active.Database);
+        var root = target.ExportRoot;
+        var folders = Directory.Exists(root)
+            ? Directory.EnumerateDirectories(root).Select(Path.GetFileName).OfType<string>().Order(StringComparer.OrdinalIgnoreCase).ToList()
+            : [];
 
-        if (folder is not { Length: > 0 })
-            return active.Stamp(ListExportFolders(root, active.ExportFolder));
-
-        if (ExportLocation.FolderName(folder) is not { } name)
-            return active.Stamp($"Refused: '{folder}' leaves no usable folder name. Give a few words, without a path.");
-
-        active.ExportFolder = name;
-
-        var report = new StringBuilder($"Exports now go to {Path.Combine(root, name)}");
-        if (!string.Equals(name, folder.Trim(), StringComparison.Ordinal))
-            report.Append($" (the name '{folder}' became '{name}', which Windows accepts)");
-        report.Append(". The folder is created with the first export.");
-
-        return active.Stamp(report.ToString());
+        return target.Stamp($"Export root: {root}\n" + (folders.Count == 0 ? "No folder yet." : "Folders:\n" + string.Join('\n', folders)));
     }
 
     // What query_to_file says of itself on a server that publishes. The parameters are the same; where the
@@ -62,8 +50,8 @@ internal sealed partial class FacetsTools
 
     /// <summary>Runs a request as query does, and writes the whole result to a file, on the workstation or behind a link.</summary>
     [McpServerTool(Name = "query_to_file")]
-    [Description("Runs the same request as query and writes the whole result to a CSV file on this machine, in the "
-               + "folder chosen with use_export_folder, with a .json sheet beside it that says what the file holds. "
+    [Description("Runs the same request as query and writes the whole result to a CSV file on this machine, under "
+               + "the export root of the connection, with a .json sheet beside it that says what the file holds. "
                + "Returns the path, the number of rows and the sheet, never the rows: do not try to read the file, "
                + "it is for the user. No cap on the rows; top limits them when given. Columns that are export only "
                + "are accepted as dimensions and measures, and in a filter with empty or not empty only. Use it when "
@@ -84,32 +72,42 @@ internal sealed partial class FacetsTools
         QueryOrder[]? orderBy = null,
         [Description("How many rows at most. Omit for all of them.")]
         int? top = null,
+        [Description("Folder of the file under the export root, named after the subject in a few words, such as "
+                   + "'Customers without an order in 2026'. Give the same one to every export of a subject, and propose a "
+                   + "new one when the subject changes. One level: a path is not accepted. Omit for the root itself.")]
+        string? folder = null,
+        [Description(ConnectionParameter)] string? connection = null,
+        [Description(DatabaseParameter)] string? database = null,
         IProgress<ProgressNotificationValue>? progress = null,
         CancellationToken cancellationToken = default) =>
         QueryToFileAsync(
-            view, label, dimensions, measures, filters, orderBy, top, Author(server),
+            view, label, dimensions, measures, filters, orderBy, top, folder, connection, database, Author(server),
             progress is null ? null : rows => progress.Report(new ProgressNotificationValue { Progress = rows, Message = $"{rows} rows written" }),
             cancellationToken);
 
     // Apart from the tool, so that the tests run it without a protocol: the client is given, not read.
     internal async Task<string> QueryToFileAsync(
         string view, string label, QueryDimension[]? dimensions, QueryMeasure[]? measures, QueryFilter[]? filters,
-        QueryOrder[]? orderBy, int? top, string client, Action<long>? onRows, CancellationToken cancellationToken)
+        QueryOrder[]? orderBy, int? top, string? folder, string? connection, string? database, string client, Action<long>? onRows,
+        CancellationToken cancellationToken)
     {
-        if (await ActiveAsync(cancellationToken) is not { } active)
-            return NoConnection;
+        if (!TryResolve(connection, database, out var target, out var unresolved))
+            return unresolved;
 
         var faults = new List<string>();
         var request = BuildRequest(view, dimensions, measures, filters, orderBy, top, faults);
         var name = ExportLocation.FolderName(label);
         if (name is null)
             faults.Add($"The label '{label}' leaves no usable file name: give a few words.");
+        var folderName = folder is { Length: > 0 } ? ExportLocation.FolderName(folder) : null;
+        if (folder is { Length: > 0 } && folderName is null)
+            faults.Add($"The folder '{folder}' leaves no usable name: give a few words, without a path.");
         if (faults.Count > 0 || name is null)
-            return active.Stamp("Refused: " + string.Join(" ", faults));
+            return target.Stamp("Refused: " + string.Join(" ", faults));
 
-        using var connection = new SqlConnection(active.ConnectionString);
-        await connection.OpenAsync(cancellationToken);
-        var catalog = await CatalogReader.ReadAsync(connection, cancellationToken);
+        using var sqlConnection = new SqlConnection(target.ConnectionString);
+        await sqlConnection.OpenAsync(cancellationToken);
+        var catalog = await CatalogReader.ReadAsync(sqlConnection, cancellationToken);
 
         ComposedQuery composed;
         try
@@ -118,33 +116,43 @@ internal sealed partial class FacetsTools
         }
         catch (QueryRefusedException refusal)
         {
-            return active.Stamp("Refused: " + string.Join(" ", refusal.Faults));
+            return target.Stamp("Refused: " + string.Join(" ", refusal.Faults));
         }
 
         var now = DateTimeOffset.Now;
         var stem = $"{now.ToString("yyyy-MM-dd_HH-mm", CultureInfo.InvariantCulture)}_{name}";
         if (settings.Publication is { } publication)
-            return active.Stamp(await PublishAsync(
-                publication, active.ConnectionString, composed, stem + ".csv",
-                rows => Serialize(Describe(active, composed, request, stem + ".csv", folder: null, rows, now, client)),
+            return target.Stamp(await PublishAsync(
+                publication, target.ConnectionString, composed, stem + ".csv",
+                rows => Serialize(Describe(target, composed, request, stem + ".csv", folder: null, rows, now, client)),
                 cancellationToken));
 
-        var folder = active.ExportPath;
-        Directory.CreateDirectory(folder);
-        var csv = FreePath(folder, stem);
+        var path = folderName is null ? target.ExportRoot : Path.Combine(target.ExportRoot, folderName);
+        Directory.CreateDirectory(path);
+        var csv = ReservePath(path, stem);
+        long rows;
+        string json;
+        try
+        {
+            rows = await FileExport.WriteAsync(sqlConnection, composed, csv, onRows, cancellationToken);
+            if (rows == 0)
+                return target.Stamp("No row matches the request: no file was written.");
 
-        var rows = await FileExport.WriteAsync(connection, composed, csv, onRows, cancellationToken);
-        if (rows == 0)
-            return active.Stamp("No row matches the request: no file was written.");
-
-        var json = Serialize(Describe(active, composed, request, Path.GetFileName(csv), folder, rows, now, client));
-        await File.WriteAllTextAsync(Path.ChangeExtension(csv, ".json"), json, new UTF8Encoding(false), cancellationToken);
+            json = Serialize(Describe(target, composed, request, Path.GetFileName(csv), path, rows, now, client));
+            await File.WriteAllTextAsync(Path.ChangeExtension(csv, ".json"), json, new UTF8Encoding(false), cancellationToken);
+        }
+        finally
+        {
+            Reserved.TryRemove(csv, out _);
+        }
 
         var report = new StringBuilder($"Written: {csv}\n{rows} rows. They are in the file only, for the user: do not read it.\n");
-        if (active.ExportFolder is null)
-            report.Append("No working folder is chosen, so the file went to the export root: use_export_folder groups the files of a subject.\n");
+        // Said back each time, as Windows accepts it: nothing else keeps the exports of a subject together.
+        report.Append(folderName is null
+            ? "No folder was given, so the file went to the export root: the parameter folder groups the files of a subject.\n"
+            : $"Folder: {folderName}. Give the same one to the next export of this subject.\n");
         report.Append($"Sheet, beside the file as {Path.GetFileName(Path.ChangeExtension(csv, ".json"))}:\n{json}");
-        return active.Stamp(report.ToString());
+        return target.Stamp(report.ToString());
     }
 
     // The link is given whatever the state, except when no file will come: opened early, it says the file
@@ -213,9 +221,9 @@ internal sealed partial class FacetsTools
     }
 
     private static ExportSheet Describe(
-        ActiveConnection active, ComposedQuery composed, QueryRequest request, string file, string? folder, long? rows,
+        DatabaseTarget target, ComposedQuery composed, QueryRequest request, string file, string? folder, long? rows,
         DateTimeOffset exportedAt, string client) => new(
-            file, folder, rows, exportedAt, active.Describe(), active.Database, client, request.View,
+            file, folder, rows, exportedAt, target.Describe(), target.Database, client, request.View,
             [.. composed.Columns.Select(column => new ExportSheetColumn(
                 column.Alias, column.Column.Name, column.Column.Label,
                 column.Aggregation is { } aggregation ? SqlComposer.Word(aggregation) : null,
@@ -226,17 +234,21 @@ internal sealed partial class FacetsTools
     private static string Serialize(ExportSheet sheet) => JsonSerializer.Serialize(sheet, SheetOptions);
 
     // Never over a file: the same label in the same minute takes -2, -3. The sheet and a file being
-    // written count as taken, so that a pair is never split.
-    internal static string FreePath(string folder, string stem)
+    // written count as taken, so that a pair is never split. So does a name given to an export whose query
+    // still runs: its file comes with its first row, and exports sent together would choose the same.
+    internal static string ReservePath(string folder, string stem)
     {
         for (var n = 1; ; n++)
         {
             var name = n == 1 ? stem : $"{stem}-{n}";
             var csv = Path.Combine(folder, name + ".csv");
-            if (!File.Exists(csv) && !File.Exists(csv + ".partial") && !File.Exists(Path.Combine(folder, name + ".json")))
+            if (!File.Exists(csv) && !File.Exists(csv + ".partial") && !File.Exists(Path.Combine(folder, name + ".json"))
+                && Reserved.TryAdd(csv, true))
                 return csv;
         }
     }
+
+    private static readonly ConcurrentDictionary<string, bool> Reserved = new(StringComparer.OrdinalIgnoreCase);
 
     private static readonly JsonSerializerOptions SheetOptions = new()
     {
@@ -246,19 +258,6 @@ internal sealed partial class FacetsTools
         // Accents and quotes as they are: the sheet is read by a person as much as by a tool.
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
     };
-
-    private static string ListExportFolders(string root, string? current)
-    {
-        var report = new StringBuilder($"Export root: {root}\n");
-
-        var folders = Directory.Exists(root)
-            ? Directory.EnumerateDirectories(root).Select(Path.GetFileName).OfType<string>().Order(StringComparer.OrdinalIgnoreCase).ToList()
-            : [];
-        report.Append(folders.Count == 0 ? "No folder yet.\n" : "Folders:\n" + string.Join('\n', folders) + '\n');
-
-        report.Append(current is null ? "In use: none, files go to the root." : $"In use: {current}");
-        return report.ToString();
-    }
 }
 
 /// <summary>

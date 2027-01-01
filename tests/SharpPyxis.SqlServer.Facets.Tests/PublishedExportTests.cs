@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text.RegularExpressions;
 using Microsoft.Data.SqlClient;
+using ModelContextProtocol.Protocol;
 using SharpPyxis.SqlServer.Facets.Mcp;
 
 namespace SharpPyxis.SqlServer.Facets.Tests;
@@ -74,7 +75,7 @@ public sealed partial class PublishedExportTests(DemoDatabase database) : IAsync
     {
         var none = await Tools().QueryToFileAsync(
             "v_customers", "Nobody", [new() { Column = "name" }], null,
-            [new() { Column = "city", Operator = "equals", Values = ["Nowhere"] }], null, null, "tests", null, TestContext.Current.CancellationToken);
+            [new() { Column = "city", Operator = "equals", Values = ["Nowhere"] }], null, null, null, null, null, "tests", null, TestContext.Current.CancellationToken);
         Assert.EndsWith("No row matches the request: there is no file, and no link to give.", none);
 
         var catalog = await CatalogAsync();
@@ -174,9 +175,12 @@ public sealed partial class PublishedExportTests(DemoDatabase database) : IAsync
         var published = Tools().CreateTools().Select(tool => tool.ProtocolTool).ToList();
         var local = Tools(publishes: false).CreateTools().Select(tool => tool.ProtocolTool).ToList();
 
-        Assert.DoesNotContain(published, tool => tool.Name == "use_export_folder");
-        Assert.Contains(local, tool => tool.Name == "use_export_folder");
+        Assert.DoesNotContain(published, tool => tool.Name == "list_export_folders");
+        Assert.Contains(local, tool => tool.Name == "list_export_folders");
         Assert.Equal(local.Count - 1, published.Count);
+        Assert.Contains("folder", Parameters(local));
+        Assert.DoesNotContain("folder", Parameters(published));
+        Assert.Contains("connection", Parameters(published));
 
         var description = published.Single(tool => tool.Name == "query_to_file").Description!;
         Assert.Contains("downloads from a link", description);
@@ -191,7 +195,7 @@ public sealed partial class PublishedExportTests(DemoDatabase database) : IAsync
 
         var files = await InfoAsync(Tools(publishes: false));
         Assert.Contains("configure", files);
-        Assert.Contains("Exports: files on this machine, in ", files);
+        Assert.Contains("Exports: files on this machine, under the export root of each connection", files);
         Assert.Contains("FACETS_LISTEN_URL and FACETS_PUBLIC_URL", files);
     }
 
@@ -222,6 +226,9 @@ public sealed partial class PublishedExportTests(DemoDatabase database) : IAsync
         Assert.Equal(isLocal, info.Contains("127.0.0.1"));
     }
 
+    private static List<string> Parameters(List<Tool> tools) =>
+        [.. tools.Single(tool => tool.Name == "query_to_file").InputSchema.GetProperty("properties").EnumerateObject().Select(property => property.Name)];
+
     private static Task<string> InfoAsync(FacetsTools tools) => tools.ServerInfo(TestContext.Current.CancellationToken);
 
     private static Task<string> ExportAsync(FacetsTools tools, string view, params string[] columns) =>
@@ -229,7 +236,7 @@ public sealed partial class PublishedExportTests(DemoDatabase database) : IAsync
 
     private static Task<string> ExportAsync(FacetsTools tools, string view, CancellationToken cancellationToken, params string[] columns) =>
         tools.QueryToFileAsync(
-            view, "Customers", [.. columns.Select(column => new QueryDimension { Column = column })], null, null, null, null,
+            view, "Customers", [.. columns.Select(column => new QueryDimension { Column = column })], null, null, null, null, null, null, null,
             "tests", null, cancellationToken);
 
     private FacetsTools Tools(TimeSpan? grace = null, bool publishes = true, bool isLocal = false, long maxBytes = ExportStore.DefaultMaxBytes)

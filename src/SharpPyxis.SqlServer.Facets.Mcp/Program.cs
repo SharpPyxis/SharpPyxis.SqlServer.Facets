@@ -87,8 +87,9 @@ builder.Services
         + "that says what each view and column means. No SQL is accepted: a query names a view, dimensions, "
         + "measures and filters from the dictionary. "
         + (settings.Target is null
-            ? "Call use_connection to see the configured targets and to choose one; every result names the target "
-              + "it came from."
+            ? "Each call names the connection it works on, and the database when the connection names a server "
+              + "only: nothing is remembered from one call to the next. list_connections lists the connections; "
+              + "every result names the target it came from."
             : $"It works on one database: {settings.Target.Describe()}."))
     .WithStdioServerTransport()
     .WithTools(tools)

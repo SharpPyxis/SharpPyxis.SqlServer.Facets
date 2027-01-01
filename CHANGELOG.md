@@ -11,15 +11,27 @@ All notable changes to this project are documented in this file. The format foll
 - `--config <path>` gives the file of connections, to the server and to `configure` alike. It comes
   before `FACETS_CONFIG_PATH`, which still works.
 - `serve --connection <label>` limits the server to one connection, given by its label or its number,
-  for a gateway that runs one server per database. `use_connection` is not offered, the descriptions
+  for a gateway that runs one server per database. `list_connections` is not offered, the descriptions
   name that target only, and `server_info` says nothing of the machine. The server refuses to start
-  when the connection is unknown, shares its label, or names no database. Without the option, nothing
-  changes: every connection is offered, and the conversation goes from one to another.
+  when the connection is unknown, shares its label, or names no database. Without the option, every
+  connection is offered, and the conversation goes from one to another.
 - The files that a limited server gives as links have a folder of their own for each target, and its own
   space. A server limited to one database never gives the file of another, even on the same port.
 
 ### Changed
 
+- Each call names the database it works on: the tools that read or write one take `connection`, a label or
+  a number, and `database` for a connection that names a server only. Nothing is remembered from one call
+  to the next, since conversations may share the server: one used to move the target of another, and an
+  annotation could go to the wrong dictionary. Both can be left out when a single connection is declared
+  and names its database.
+- `use_connection` becomes `list_connections`, since it no longer selects. It lists the connections and,
+  for one of them, the databases its login can open, or whether the login is an administrator. Its
+  parameter `id` becomes `connection`. A client that keeps permissions by tool name asks again.
+- The folder of an export is given with it, in the parameter `folder` of `query_to_file`, and each answer
+  repeats it. `use_export_folder` becomes `list_export_folders`, which only lists those already there.
+- `server_info` no longer names a selected connection.
+- A connection added, or a password replaced, while the server runs counts from the next call.
 - An argument the executable does not know is refused, and the reason written to the error output. It
   was ignored before: a misspelled option started the server on the default file.
 - `Create-FacetsLogin.sql` asks for two values instead of four, the database and the password. The login
@@ -30,9 +42,11 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Fixed
 
-- The `configure` commands given by `server_info` and `use_connection` name the file the server reads
-  when it is not the default one. Typed as they were given, they wrote to the default file, and the
-  server never saw the connection.
+- The `configure` commands given by `server_info`, and by a call that finds no connection, name the file
+  the server reads when it is not the default one. Typed as they were given, they wrote to the default
+  file, and the server never saw the connection.
+- Exports of the same label sent together to the same folder each get their file. They chose the same
+  name, and all but one failed.
 
 ## [0.4.1] - 2026-12-22
 

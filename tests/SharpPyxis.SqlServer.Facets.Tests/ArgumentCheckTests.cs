@@ -11,7 +11,8 @@ public sealed class ArgumentCheckTests
         var result = ArgumentCheck.Check("describe_view", Schema("describe_view"), Arguments("{}"));
 
         Assert.Equal("describe_view requires view, which the call did not provide. Nothing was run. "
-                     + "Arguments received: none. Parameters of describe_view: view (string, required). "
+                     + "Arguments received: none. Parameters of describe_view: view (string, required); "
+                     + "connection (string, optional); database (string, optional). "
                      + "Call it again with these names.",
                      result);
     }
@@ -56,8 +57,18 @@ public sealed class ArgumentCheckTests
     [Fact]
     public void The_server_injected_parameters_are_not_in_the_schema()
     {
-        var properties = Schema("refresh_catalog").TryGetProperty("properties", out var found) ? found.EnumerateObject().Count() : 0;
-        Assert.Equal(0, properties);
+        Assert.Equal(["connection", "database"],
+            Schema("refresh_catalog").GetProperty("properties").EnumerateObject().Select(property => property.Name));
+    }
+
+    // "2 = SVL" reads as a number, and the SDK refuses a number where it expects text.
+    [Fact]
+    public void A_number_is_taken_where_text_is_expected_and_only_there()
+    {
+        var texts = ArgumentCheck.NumbersGivenAsText(Schema("query"), Arguments("""{"connection": 2, "top": 5, "view": "v_sales"}"""));
+
+        Assert.Equal("connection", Assert.Single(texts).Key);
+        Assert.Equal("2", texts["connection"].GetString());
     }
 
     private static readonly string UnusedConfigPath =

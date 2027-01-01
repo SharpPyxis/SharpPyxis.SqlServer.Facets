@@ -38,7 +38,7 @@ public sealed class ExportOnlyTests(DemoDatabase database)
         var settings = new FacetsSettings(FacetsSettings.DefaultMaxRows, UnusedConfigPath, entry);
         var tools = new FacetsTools(settings, new ConnectionStore(UnusedConfigPath));
 
-        var description = await tools.DescribeView("v_customers", TestContext.Current.CancellationToken);
+        var description = await tools.DescribeView("v_customers", cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Contains("email\tlabel\tE-mail\t\texport only: its values may go to an exported file, never to a result\t\n", description);
         Assert.DoesNotContain("Values of email", description);

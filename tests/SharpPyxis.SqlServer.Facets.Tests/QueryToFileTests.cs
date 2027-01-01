@@ -90,15 +90,12 @@ public sealed class QueryToFileTests(DemoDatabase database) : IDisposable
     [Fact]
     public async Task Writes_the_file_and_its_sheet_and_returns_no_row()
     {
-        var tools = Tools();
-        await tools.UseExportFolder("Customers", TestContext.Current.CancellationToken);
-
-        var answer = await tools.QueryToFileAsync(
+        var answer = await Tools().QueryToFileAsync(
             "v_customers", "Customers with an e-mail",
             dimensions: [new() { Column = "name" }, new() { Column = "email" }, new() { Column = "is_active" }],
             measures: [new() { Column = "paid_cents", Aggregation = "sum" }],
             filters: [new() { Column = "email", Operator = "not empty" }],
-            orderBy: [new() { By = "dimension", Index = 0 }], top: null,
+            orderBy: [new() { By = "dimension", Index = 0 }], top: null, folder: "Customers", connection: null, database: null,
             client: "tests", onRows: null, TestContext.Current.CancellationToken);
 
         var folder = Path.Combine(_root, "Customers");
@@ -132,13 +129,13 @@ public sealed class QueryToFileTests(DemoDatabase database) : IDisposable
 
         var none = await tools.QueryToFileAsync(
             "v_customers", "Nobody", [new() { Column = "name" }], null,
-            [new() { Column = "city", Operator = "equals", Values = ["Nowhere"] }], null, null,
+            [new() { Column = "city", Operator = "equals", Values = ["Nowhere"] }], null, null, null, null, null,
             "tests", null, TestContext.Current.CancellationToken);
         Assert.EndsWith("No row matches the request: no file was written.", none);
         Assert.Empty(Directory.Exists(_root) ? Directory.GetFiles(_root, "*", SearchOption.AllDirectories) : []);
 
         var refused = await tools.QueryToFileAsync(
-            "v_customers", "..", [new() { Column = "name" }], null, null, null, null,
+            "v_customers", "..", [new() { Column = "name" }], null, null, null, null, null, null, null,
             "tests", null, TestContext.Current.CancellationToken);
         Assert.EndsWith("Refused: The label '..' leaves no usable file name: give a few words.", refused);
     }
@@ -150,7 +147,22 @@ public sealed class QueryToFileTests(DemoDatabase database) : IDisposable
         File.WriteAllText(Path.Combine(_root, "2026-11-07_15-02_Sales.csv"), string.Empty);
         File.WriteAllText(Path.Combine(_root, "2026-11-07_15-02_Sales-2.json"), string.Empty);
 
-        Assert.Equal(Path.Combine(_root, "2026-11-07_15-02_Sales-3.csv"), FacetsTools.FreePath(_root, "2026-11-07_15-02_Sales"));
+        Assert.Equal(Path.Combine(_root, "2026-11-07_15-02_Sales-3.csv"), FacetsTools.ReservePath(_root, "2026-11-07_15-02_Sales"));
+    }
+
+    // The file of an export comes with its first row: until then, its name is taken all the same.
+    [Fact]
+    public async Task Exports_of_the_same_name_sent_together_each_get_their_file()
+    {
+        var tools = Tools();
+
+        var answers = await Task.WhenAll(Enumerable.Range(0, 6).Select(_ => Task.Run(() => tools.QueryToFileAsync(
+            "v_customers", "Customers", [new() { Column = "name" }], null, null, null, null, null, null, null,
+            "tests", null, TestContext.Current.CancellationToken))));
+
+        Assert.All(answers, answer => Assert.Contains("Written: ", answer));
+        Assert.Equal(6, Directory.GetFiles(_root, "*.csv").Length);
+        Assert.Equal(6, Directory.GetFiles(_root, "*.json").Length);
     }
 
     // A connection naming the database, with a declared root: files go straight under it.

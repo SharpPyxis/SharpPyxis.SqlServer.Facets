@@ -3,58 +3,63 @@ using SharpPyxis.SqlServer.Facets.Mcp;
 namespace SharpPyxis.SqlServer.Facets.Tests;
 
 /// <summary>
-/// The agent names a working folder under the export root of the connection, one level deep; it follows
-/// the connection, and listing shows what an earlier session left there.
+/// Each export names its folder under the export root of the connection, one level deep; nothing is kept
+/// from one export to the next, and listing shows what an earlier conversation left there.
 /// </summary>
 [Collection(DemoDatabaseCollection.Name)]
 public sealed class ExportFolderTests : IDisposable
 {
     private readonly string _root = Path.Combine(Path.GetTempPath(), "SharpPyxis.SqlServer.Facets.Tests", $"exports-{Guid.NewGuid():N}");
 
+    private string DatabaseRoot => Path.Combine(_root, DemoDatabase.Name);
+
     [Fact]
-    public async Task Lists_the_folders_under_the_root_and_the_one_in_use()
+    public void Lists_the_folders_under_the_root_of_the_database()
     {
-        Directory.CreateDirectory(Path.Combine(_root, DemoDatabase.Name, "Sales 2025"));
         var tools = Tools();
-        tools.UseConnection(0, DemoDatabase.Name);
 
-        var listing = await tools.UseExportFolder(cancellationToken: TestContext.Current.CancellationToken);
+        Assert.EndsWith($"Export root: {DatabaseRoot}\nNo folder yet.", tools.ListExportFolders(database: DemoDatabase.Name));
 
-        Assert.Contains($"Export root: {Path.Combine(_root, DemoDatabase.Name)}\n", listing);
-        Assert.Contains("Folders:\nSales 2025\n", listing);
-        Assert.EndsWith("In use: none, files go to the root.", listing);
+        Directory.CreateDirectory(Path.Combine(DatabaseRoot, "Sales 2025"));
+        Assert.EndsWith($"Export root: {DatabaseRoot}\nFolders:\nSales 2025", tools.ListExportFolders(database: DemoDatabase.Name));
     }
 
     [Fact]
-    public async Task Chooses_a_folder_one_level_deep_and_says_when_its_name_changed()
+    public async Task An_export_goes_to_the_folder_it_names_and_says_it_back_as_written()
     {
-        var tools = Tools();
-        tools.UseConnection(0, DemoDatabase.Name);
+        var answer = await ExportAsync(Tools(), "../Sales: 2026");
 
-        var answer = await tools.UseExportFolder("../Sales: 2026", TestContext.Current.CancellationToken);
-
-        Assert.Contains($"Exports now go to {Path.Combine(_root, DemoDatabase.Name, "_Sales_ 2026")}", answer);
-        Assert.Contains("the name '../Sales: 2026' became '_Sales_ 2026'", answer);
-        Assert.False(Directory.Exists(Path.Combine(_root, DemoDatabase.Name, "_Sales_ 2026")));
-        Assert.EndsWith("In use: _Sales_ 2026", await tools.UseExportFolder(cancellationToken: TestContext.Current.CancellationToken));
-
-        Assert.StartsWith("Refused: '..' leaves no usable folder name",
-            (await tools.UseExportFolder("..", TestContext.Current.CancellationToken)).Split('\n')[^1]);
+        Assert.Contains("\nFolder: _Sales_ 2026. Give the same one to the next export of this subject.\n", answer);
+        Assert.Single(Directory.GetFiles(Path.Combine(DatabaseRoot, "_Sales_ 2026"), "*.csv"));
+        Assert.Single(Directory.GetFiles(_root, "*.csv", SearchOption.AllDirectories));
     }
 
     [Fact]
-    public async Task The_folder_follows_the_connection()
+    public async Task An_export_that_names_no_folder_goes_to_the_root_whatever_the_one_before_named()
     {
         var tools = Tools();
-        tools.UseConnection(0, DemoDatabase.Name);
-        await tools.UseExportFolder("Sales", TestContext.Current.CancellationToken);
+        await ExportAsync(tools, "Sales");
 
-        tools.UseConnection(0, DemoDatabase.Name);
-        Assert.EndsWith("In use: Sales", await tools.UseExportFolder(cancellationToken: TestContext.Current.CancellationToken));
+        var answer = await ExportAsync(tools, null);
 
-        tools.UseConnection(0, "master");
-        Assert.EndsWith("In use: none, files go to the root.", await tools.UseExportFolder(cancellationToken: TestContext.Current.CancellationToken));
+        Assert.Contains("No folder was given, so the file went to the export root", answer);
+        Assert.Single(Directory.GetFiles(DatabaseRoot, "*.csv"));
+        Assert.Single(Directory.GetFiles(Path.Combine(DatabaseRoot, "Sales"), "*.csv"));
     }
+
+    [Fact]
+    public async Task A_folder_without_a_usable_name_is_refused_and_nothing_is_written()
+    {
+        var answer = await ExportAsync(Tools(), "..");
+
+        Assert.EndsWith("Refused: The folder '..' leaves no usable name: give a few words, without a path.", answer);
+        Assert.False(Directory.Exists(_root));
+    }
+
+    private static Task<string> ExportAsync(FacetsTools tools, string? folder) =>
+        tools.QueryToFileAsync(
+            "v_customers", "Customers", [new() { Column = "name" }], null, null, null, null, folder, null, DemoDatabase.Name,
+            "tests", null, TestContext.Current.CancellationToken);
 
     // A connection naming the server only, with a declared root: each database has its folder under it.
     private FacetsTools Tools()

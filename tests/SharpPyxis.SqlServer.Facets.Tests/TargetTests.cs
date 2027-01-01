@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Sockets;
 using System.Runtime.Versioning;
+using ModelContextProtocol.Server;
 using SharpPyxis.SqlServer.Facets.Mcp;
 
 namespace SharpPyxis.SqlServer.Facets.Tests;
@@ -88,9 +89,24 @@ public sealed class TargetTests : IDisposable
     {
         var names = Limited().CreateTools().Select(tool => tool.ProtocolTool.Name).ToList();
 
-        Assert.DoesNotContain("use_connection", names);
+        Assert.DoesNotContain("list_connections", names);
         Assert.Contains("server_info", names);
         Assert.Equal(new FacetsTools(Settings(), Store()).CreateTools().Count() - 1, names.Count);
+    }
+
+    // Hidden rather than ignored: ArgumentCheck refuses a parameter the schema does not have, so an agent
+    // that names another database is told, instead of reading this one.
+    [Fact]
+    public void The_limited_server_takes_no_target_and_the_open_one_takes_it_everywhere()
+    {
+        Assert.All(Limited().CreateTools(), tool => Assert.Empty(TargetParameters(tool)));
+        Assert.All(new FacetsTools(Settings(), Store()).CreateTools().Where(tool => tool.ProtocolTool.Name != "server_info"),
+            tool => Assert.Equal(["connection", "database"], TargetParameters(tool)));
+
+        static IEnumerable<string> TargetParameters(McpServerTool tool) =>
+            tool.ProtocolTool.InputSchema.TryGetProperty("properties", out var properties)
+                ? properties.EnumerateObject().Select(property => property.Name).Where(name => name is "connection" or "database")
+                : [];
     }
 
     // The connection of the environment stands for the others: none of them may show.
@@ -103,7 +119,7 @@ public sealed class TargetTests : IDisposable
         {
             Assert.Contains($"Target: {Demo.Describe()}. What a view or a column means is in the dictionary", tool.ProtocolTool.Description);
             Assert.DoesNotContain("another client", tool.ProtocolTool.Description);
-            Assert.DoesNotContain("use_connection", tool.ProtocolTool.Description);
+            Assert.DoesNotContain("list_connections", tool.ProtocolTool.Description);
         });
     }
 
@@ -113,10 +129,10 @@ public sealed class TargetTests : IDisposable
     {
         var tools = Limited();
 
-        var first = await tools.ListViews(TestContext.Current.CancellationToken);
+        var first = await tools.ListViews(cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.StartsWith($"[{Demo.Describe()}]\nview\t", first);
-        Assert.Equal(first, await tools.ListViews(TestContext.Current.CancellationToken));
+        Assert.Equal(first, await tools.ListViews(cancellationToken: TestContext.Current.CancellationToken));
     }
 
     [Theory]

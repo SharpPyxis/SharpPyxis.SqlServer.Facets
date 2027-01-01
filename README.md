@@ -61,7 +61,8 @@ only, never the reverse. Opening a column to queries, or showing a hidden view a
 the dictionary under the login of the designer, which the login of the server has no right to make.
 
 An administrator login, `sysadmin` or `db_owner`, reads everything: the server says so when such a
-login is declared, and again in the first result after it is selected.
+login is declared, and again in the first result that comes from each database. The `list_connections`
+tool repeats it every time it is asked about a connection.
 
 ## The database
 
@@ -141,13 +142,13 @@ Fifteen tools, or fourteen when files are given as links. Every result names the
 
 | Tool | What it does |
 | --- | --- |
-| `use_connection` | Lists the declared connections, or selects one. For a connection that names a server only, offers the databases the login can open, without those of the system. |
+| `list_connections` | Lists the declared connections. For a connection that names a server only, lists the databases the login can open, without those of the system. |
 | `server_info` | The executable, its version, where the connections are, the commands that manage them. It also says whether exports are files or links, and whether those links are answered. Behind a gateway, it gives neither paths nor commands. |
 | `read_domain_note` | What the owner wrote about the data as a whole, and the general questions with their answers. |
 | `list_views` | The views the agent may query, with what each one is and the questions it answers. |
 | `describe_view` | The columns of one view: nature, label, description, unit, what the server allows on each, the values of its codes, the most rows a query on it returns, the questions asked about it. |
 | `query` | One aggregated query: a view, dimensions, measures, filters, an order on one or more columns, a top. Rows come tab-separated, amounts in their unit and to the cent, capped by the view. |
-| `use_export_folder` | Chooses the folder where files are written, under the root of the connection, or lists the folders already there. Absent when files are given as links. |
+| `list_export_folders` | Lists the folders already there under the export root of a connection. Absent when files are given as links. |
 | `query_to_file` | The same request as `query`, written whole to a CSV file. The model gets the path or the link, the number of rows and a description of the file, never the rows. |
 | `refresh_catalog` | Aligns the dictionary on the views of `facets`: adds what is new, quarantines what is gone, deletes nothing. |
 | `annotate_view`, `annotate_column`, `annotate_value` | Write what a view, a column or a value of a code means. A parameter left out changes nothing. They can hide a view or make a column export only, never the reverse. |
@@ -187,11 +188,12 @@ The default root is outside `Documents` on purpose. Windows offers to synchronis
 OneDrive, and managed workstations often do: exported data would then be sent to a cloud storage
 without anyone having chosen it. If you choose a synchronised folder yourself, the files go there too.
 
-Under the root, the agent chooses a working folder with `use_export_folder`, named after the subject
-in a few words. It keeps that folder from one export to the next, and starts without one when you
-switch to another connection; without a folder, files go to the root. The agent cannot write
-anywhere else: its names lose every character Windows refuses in a file name, and a name made of dots
-is refused. Files are never deleted by the server: tidying the folders is up to you.
+Under the root, the agent names a folder with each export, after the subject in a few words. The MCP
+server remembers no folder from one export to the next: each answer repeats the name, and the agent gives
+it again for the next file on the same subject. Without a folder, files go to the root. The agent can
+find the folders of an earlier conversation with `list_export_folders`. It cannot write anywhere else:
+its names lose every character Windows refuses in a file name, and a name made of dots is refused.
+Files are never deleted by the server: tidying the folders is up to you.
 
 ### What the model sees, and what it can read
 
@@ -243,8 +245,9 @@ Two environment variables turn this mode on, and are declared together:
 - `FACETS_PUBLIC_URL`, the address the links carry, for example `https://gateway.example/files/facets`
   behind a gateway. Facets uses it to compose the links and to recognise the requests meant for it.
 
-The mode applies to the whole instance: every export becomes a link, and the tool `use_export_folder`
-goes away. Without these two variables, files go to the workstation and Facets opens no port.
+The mode applies to the whole instance: every export becomes a link, the tool
+`list_export_folders` goes away, and an export takes no folder. Without these two variables, files go
+to the workstation and Facets opens no port.
 
 ### Links on your workstation
 
@@ -419,7 +422,7 @@ facets-mcp serve --connection "North sales"
 
 Without this option, the agent works on the connection you ask for, and changes when you ask it to.
 This suits a workstation, where you work on several databases. With the option, the tool
-`use_connection` does not exist, and the agent is not told of the other connections. This suits an MCP
+`list_connections` does not exist, and the agent is not told of the other connections. This suits an MCP
 server that several people reach through a gateway: one MCP server is declared for each database, and
 the gateway decides who reaches which.
 
@@ -454,14 +457,20 @@ an earlier version, though, as online documentation may: the check below settles
 
 Most clients read their configuration at startup. Restart yours after the declaration, then ask the
 agent which version of the MCP server is running. To answer, the agent calls the tool `server_info`,
-which returns the path of the executable, its version and the selected connection. If the agent does
-not find this tool, the client has not loaded the MCP server.
+which returns the path of the executable and its version. If the agent does not find this tool, the
+client has not loaded the MCP server.
 
 The MCP server refuses to start when it receives an argument it does not know, such as a misspelled
 option. It writes the reason to its error output, which most clients keep in a log.
 
-If you have declared several connections, none is chosen at startup. The agent then asks you which
-database to work on, and it only switches to another one when you ask it to.
+If you have declared several connections, the agent names one in each of its requests: the one you asked
+for, by its label or its number. You go from one database to another by asking for it, and a single
+conversation can compare two of them. The MCP server remembers no choice from one request to the next,
+because an AI application may share it between several conversations. A request that names no connection
+is refused, with the list of those declared, and the agent asks you which one to use. Nothing is read or
+written in the meantime. Every result names the database it comes from: a wrong target shows at once.
+
+If you have declared a single connection, and it names its database, the agent has nothing to choose.
 
 Eight environment variables set up the MCP server, all optional. The last four only serve to
 [give files as links](#files-given-as-links). An unusable value keeps the server from starting:
