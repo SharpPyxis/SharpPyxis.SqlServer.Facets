@@ -1,4 +1,6 @@
 using System.Net;
+using System.Security.Cryptography;
+using System.Text;
 using Microsoft.Data.SqlClient;
 
 namespace SharpPyxis.SqlServer.Facets.Mcp;
@@ -12,6 +14,16 @@ internal sealed record FacetsSettings(int MaxRows, string ConfigPath, Connection
 {
     /// <summary>How exports are published, or null when they are files of this workstation.</summary>
     public PublicationSettings? Publication { get; init; }
+
+    /// <summary>
+    /// The one connection <c>--connection</c> limits the server to, which names its database. Null when
+    /// the server offers every connection it knows, and the conversation goes from one to another.
+    /// </summary>
+    public ConnectionEntry? Target { get; private init; }
+
+    /// <summary>These settings for one target only, its published files kept apart from those of any other.</summary>
+    public FacetsSettings LimitedTo(ConnectionEntry target) =>
+        this with { Target = target, Publication = Publication?.For(target) };
 
     /// <summary>How many rows a query returns at most when nothing else caps it.</summary>
     public const int DefaultMaxRows = 200;
@@ -114,6 +126,22 @@ internal sealed record PublicationSettings(Uri ListenUrl, Uri PublicUrl, string 
             Retention = ReadCount("FACETS_PUBLISH_DAYS", days) is { } kept ? TimeSpan.FromDays(kept) : ExportStore.DefaultRetention,
             MaxBytes = ReadCount("FACETS_PUBLISH_MAX_GB", maxGigabytes) is { } space ? space * Gigabyte : ExportStore.DefaultMaxBytes,
         };
+    }
+
+    /// <summary>
+    /// The same addresses, with a folder of files for this target alone. A gateway decides who reaches a
+    /// database by deciding who reaches its server: with one folder per port, a server limited to one
+    /// database would give the files of another that had the port before it, or has it now.
+    /// </summary>
+    /// <remarks>
+    /// Named after what makes a connection: its server, its database and its login. Changing its label or
+    /// its password breaks no link already given.
+    /// </remarks>
+    public PublicationSettings For(ConnectionEntry target)
+    {
+        var key = string.Join('\n', target.Server, target.Database, target.Login).ToUpperInvariant();
+        var hash = SHA256.HashData(Encoding.UTF8.GetBytes(key));
+        return this with { Root = $"{Root}-{Convert.ToHexStringLower(hash.AsSpan(0, 8))}" };
     }
 
     private const long Gigabyte = 1024 * 1024 * 1024;

@@ -70,7 +70,8 @@ internal sealed class ExportServer(PublicationSettings publication) : IAsyncDisp
             if (attempt == Attempts)
             {
                 Tell($"This server cannot listen on {publication.ListenUrl.Authority}, so it gives no link: {refusal} It is not held by an "
-                     + "instance with the same FACETS_PUBLIC_URL. Get-NetTCPConnection -LocalPort "
+                     + "instance that shares its files: one with the same FACETS_PUBLIC_URL, and limited to the same connection "
+                     + "if this one is limited. Get-NetTCPConnection -LocalPort "
                      + $"{publication.ListenUrl.Port} tells which process listens there. Everything else works.");
                 return false;
             }

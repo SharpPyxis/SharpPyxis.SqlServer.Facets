@@ -10,11 +10,19 @@ All notable changes to this project are documented in this file. The format foll
 
 - `--config <path>` gives the file of connections, to the server and to `configure` alike. It comes
   before `FACETS_CONFIG_PATH`, which still works.
+- `serve --connection <label>` limits the server to one connection, given by its label or its number,
+  for a gateway that runs one server per database. `use_connection` is not offered, the descriptions
+  name that target only, and `server_info` says nothing of the machine. The server refuses to start
+  when the connection is unknown, shares its label, or names no database. Without the option, nothing
+  changes: every connection is offered, and the conversation goes from one to another.
+- The files that a limited server gives as links have a folder of their own for each target, and its own
+  space. A server limited to one database never gives the file of another, even on the same port.
 
 ### Changed
 
 - An argument the executable does not know is refused, and the reason written to the error output. It
   was ignored before: a misspelled option started the server on the default file.
+- `configure add` asks again for a label that another connection has, or that is made of digits only.
 
 ### Fixed
 

@@ -295,7 +295,8 @@ Facets refuse un nouvel export : effacer un fichier avant son échéance cassera
 `FACETS_PUBLISH_DAYS` et `FACETS_PUBLISH_MAX_GB` changent la durée et l'espace.
 
 Les fichiers sont dans `%LOCALAPPDATA%\SharpPyxis.SqlServer.Facets\published\<port>`, sous le compte
-Windows qui lance Facets. Ils ne sont pas chiffrés. Facets supprime les fichiers échus à son démarrage,
+Windows qui lance Facets. Une instance [limitée à une connexion](#limiter-le-serveur-mcp-à-une-connexion)
+a son propre dossier, `<port>-<empreinte>`, et son propre espace de 5 Go. Les fichiers ne sont pas chiffrés. Facets supprime les fichiers échus à son démarrage,
 puis toutes les heures. Tant qu'aucune instance ne tourne, ils restent sur le disque.
 
 ### Plusieurs instances sur une machine
@@ -306,12 +307,13 @@ conversation. Une seule peut écouter sur le port. Elle donne les fichiers de to
 secondes, ou dès qu'un export lui est demandé. Un lien ouvert dans cet intervalle ne répond pas, et
 répond de nouveau ensuite.
 
-Ce partage demande que les deux variables soient les mêmes. Pour garder séparés les fichiers de deux
-instances, donnez à chacune son port et son adresse publique, par exemple quand une passerelle sert deux
-entreprises.
+Ce partage demande que les deux variables soient les mêmes et, avec `--connection`, que la connexion soit
+la même. Des instances limitées à des connexions différentes ne donnent jamais les fichiers l'une de
+l'autre : donnez à chacune son port et son adresse publique. Il en va de même pour deux instances dont les
+fichiers doivent rester séparés, par exemple quand une passerelle sert deux entreprises.
 
-Si le port est tenu par un autre programme, ou par une instance réglée sur une autre adresse publique,
-Facets démarre quand même. Tous ses outils répondent, sauf `query_to_file` : il refuse l'export sans
+Si le port est tenu par un autre programme, ou par une instance avec laquelle le partage n'est pas
+possible, Facets démarre quand même. Tous ses outils répondent, sauf `query_to_file` : il refuse l'export sans
 lancer la requête, puisque le lien ne mènerait nulle part. Facets le signale sur sa sortie d'erreur,
 avec la commande PowerShell qui trouve le processus en cause : `Get-NetTCPConnection -LocalPort 5190`.
 
@@ -416,6 +418,28 @@ La première commande enregistre une connexion dans ce fichier. La seconde est l
 client déclare. Le serveur MCP propose alors toutes les connexions de ce fichier, et vous pouvez
 passer de l'une à l'autre pendant une conversation.
 
+### Limiter le serveur MCP à une connexion
+
+L'option `--connection` limite le serveur MCP à une seule connexion, désignée par son libellé :
+
+```text
+facets-mcp serve --connection "North sales"
+```
+
+Sans cette option, l'agent travaille sur la connexion que vous demandez, et en change quand vous le lui
+demandez. Cela convient à un poste de travail, où vous travaillez sur plusieurs bases. Avec l'option,
+l'outil `use_connection` n'existe pas, et l'agent n'a pas connaissance des autres connexions. Cela
+convient à un serveur MCP que plusieurs personnes atteignent par une passerelle : un serveur MCP est
+déclaré pour chaque base, et la passerelle décide qui atteint lequel.
+
+La connexion doit nommer sa base. Si elle ne nomme qu'une instance, si le libellé est inconnu, ou si
+deux connexions le partagent, le serveur MCP refuse de démarrer et en écrit la raison sur sa sortie
+d'erreur. Le numéro affiché par `configure list` fonctionne aussi, pour une connexion sans libellé.
+
+L'option évite une erreur de cible. Les autres bases sont protégées par le login : donnez à chaque
+connexion un login qui n'a accès qu'à sa base. Sur un poste de travail, toute personne qui peut modifier
+la déclaration peut aussi en retirer l'option.
+
 ### Le client
 
 Le client est l'application d'IA qui lance le serveur MCP. Chaque client déclare ses serveurs MCP dans
@@ -429,8 +453,8 @@ La déclaration tient en trois informations, les mêmes pour tous les clients :
   outils du serveur ;
 - la commande qui lance le serveur MCP : le chemin complet de l'exécutable, par exemple
   `C:\Tools\Facets\facets-mcp.exe` ;
-- les arguments de cette commande. Ils sont facultatifs : `serve --config`, suivi d'un chemin, donne un
-  fichier de connexions autre que celui par défaut.
+- les arguments de cette commande. Ils sont facultatifs : après `serve`, `--config` donne un fichier de
+  connexions autre que celui par défaut, et `--connection` limite le serveur MCP à une connexion.
 
 Le plus simple est de demander à l'agent de votre client d'écrire cette déclaration. Donnez-lui ces
 trois informations, et demandez-lui où son application déclare les serveurs MCP locaux. L'agent

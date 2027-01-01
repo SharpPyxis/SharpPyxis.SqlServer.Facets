@@ -14,6 +14,7 @@ public sealed class CommandLineTests
 
         Assert.Null(line.Verb);
         Assert.Null(line.ConfigPath);
+        Assert.Null(line.Connection);
     }
 
     [Fact]
@@ -46,6 +47,17 @@ public sealed class CommandLineTests
         Assert.Equal([action, "2"], line.Arguments);
     }
 
+    [Fact]
+    public void The_connection_limits_the_server_and_has_no_place_in_configure()
+    {
+        Assert.Equal("North sales", CommandLine.Parse(["serve", "--config", File, "--connection", "North sales"]).Connection);
+        Assert.Equal("2", CommandLine.Parse(["--connection=2"]).Connection);
+
+        var exception = Assert.Throws<InvalidOperationException>(
+            () => CommandLine.Parse(["configure", "test", "--connection", "North sales"]));
+        Assert.Contains("configure takes an identifier", exception.Message);
+    }
+
     // Ignored, each of these would start the server, or write a connection, against the default file.
     [Theory]
     [InlineData("--confg", "--confg", "client.dat")]
@@ -63,23 +75,26 @@ public sealed class CommandLineTests
     }
 
     [Theory]
-    [InlineData("--config")]
-    [InlineData("--config=")]
-    [InlineData("--config", "")]
-    public void An_option_without_its_value_is_refused(params string[] args)
+    [InlineData("--config", "--config")]
+    [InlineData("--config", "--config=")]
+    [InlineData("--config", "--config", "")]
+    [InlineData("--connection", "--connection")]
+    [InlineData("--connection", "serve", "--connection", "--config", "a.dat")]
+    public void An_option_without_its_value_is_refused(string option, params string[] args)
     {
         var exception = Assert.Throws<InvalidOperationException>(() => CommandLine.Parse(args));
 
-        Assert.Equal("--config needs a value.", exception.Message);
+        Assert.Equal($"{option} needs a value.", exception.Message);
     }
 
-    [Fact]
-    public void An_option_given_twice_is_refused()
+    [Theory]
+    [InlineData("--config")]
+    [InlineData("--connection")]
+    public void An_option_given_twice_is_refused(string option)
     {
-        var exception = Assert.Throws<InvalidOperationException>(
-            () => CommandLine.Parse(["--config", "a.dat", "--config", "b.dat"]));
+        var exception = Assert.Throws<InvalidOperationException>(() => CommandLine.Parse([option, "a", option, "b"]));
 
-        Assert.Equal("--config is given twice.", exception.Message);
+        Assert.Equal($"{option} is given twice.", exception.Message);
     }
 
     [Fact]

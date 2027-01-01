@@ -8,8 +8,9 @@ using ModelContextProtocol.Server;
 namespace SharpPyxis.SqlServer.Facets.Mcp;
 
 /// <summary>
-/// The tools of the server, bound to one database at a time. Every result names the target it came
-/// from; no tool accepts SQL.
+/// The tools of the server, working on one database at a time: the one chosen during the conversation, or
+/// the only one the server was limited to at startup. Every result names the target it came from; no tool
+/// accepts SQL.
 /// </summary>
 internal sealed partial class FacetsTools(FacetsSettings settings, ConnectionStore store, ExportServer? exportServer = null)
 {
@@ -23,6 +24,9 @@ internal sealed partial class FacetsTools(FacetsSettings settings, ConnectionSto
     // model ask instead of picking. A reference assignment is atomic, which is all the concurrency
     // this needs.
     private ActiveConnection? _active = OpenByDefault(settings, store);
+
+    /// <summary>The warning when the login in use is an administrator; null otherwise.</summary>
+    public string? AdministratorWarning => _active?.AdministratorWarning;
 
     // The SDK runs each request on a task of its own, so a call sent in the same batch as use_connection
     // may reach the tools before the choice is made. The choice under way, a completed task when there
@@ -90,7 +94,10 @@ internal sealed partial class FacetsTools(FacetsSettings settings, ConnectionSto
     /// </remarks>
     public IEnumerable<McpServerTool> CreateTools() =>
     [
-        CreateTool(nameof(UseConnection)), CreateTool(nameof(ServerInfo)),
+        // Limited to one target, the server offers no choice, and server_info has no command to give.
+        .. settings.Target is null
+            ? [CreateTool(nameof(UseConnection)), CreateTool(nameof(ServerInfo))]
+            : (McpServerTool[])[CreateTool(nameof(TargetInfo))],
         CreateTool(nameof(ReadDomainNote)), CreateTool(nameof(ListViews)), CreateTool(nameof(DescribeView)),
         CreateTool(nameof(Query)),
         .. settings.Publication is null
@@ -108,9 +115,13 @@ internal sealed partial class FacetsTools(FacetsSettings settings, ConnectionSto
 
         // A description is fixed when the tool is built, so it cannot name a target that changes.
         // What names the target is every result, which is also what makes a wrong one visible.
+        //
+        // Limited to one target, the description names that one, and nothing of the other connections.
         return McpServerTool.Create(method, this, new McpServerToolCreateOptions
         {
-            Description = $"{description} Connections available: {DescribeConnections()}.",
+            Description = settings.Target is { } target
+                ? $"{description} Target: {target.Describe()}. {DictionaryNote}"
+                : $"{description} Connections available: {DescribeConnections()}.",
         });
     }
 
@@ -119,7 +130,7 @@ internal sealed partial class FacetsTools(FacetsSettings settings, ConnectionSto
         var connections = LoadConnections();
         return connections.Count == 0
             ? "none configured yet"
-            : string.Join("; ", connections.Select(entry => $"{entry.Id} = {entry.Describe()}"));
+            : ConnectionChoice.DescribeAll(connections);
     }
 
     private IReadOnlyList<ConnectionEntry> LoadConnections() =>
@@ -128,6 +139,11 @@ internal sealed partial class FacetsTools(FacetsSettings settings, ConnectionSto
     // One connection needs no choosing; several do, and none is the state that makes the model ask.
     private static ActiveConnection? OpenByDefault(FacetsSettings settings, ConnectionStore store)
     {
+        // The client may share this process between conversations, and only the first one would read
+        // notes given once: the descriptions carry what an agent needs of them.
+        if (settings.Target is { Database: { } target } limited)
+            return new ActiveConnection(limited, target, Announces: false);
+
         var connections = settings.EnvironmentConnection is { } declared
             ? (IReadOnlyList<ConnectionEntry>)[declared]
             : store.Load();
@@ -251,9 +267,6 @@ internal sealed partial class FacetsTools(FacetsSettings settings, ConnectionSto
             ? "none"
             : active.AdministratorWarning is { } warning ? $"{active.Describe()}\n{warning}" : active.Describe();
 
-        var version = typeof(FacetsTools).Assembly
-            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "unknown";
-
         var connections = settings.EnvironmentConnection is not null
             ? "declared by the CONNECTION_STRING environment variable; the file and the commands below do not apply"
             : $"stored in {settings.ConfigPath}, encrypted for the current Windows account";
@@ -262,7 +275,7 @@ internal sealed partial class FacetsTools(FacetsSettings settings, ConnectionSto
         // no use to them, and tell more than they need.
         if (settings.Publication is { IsLocal: false })
             return $"""
-                Version: {version}
+                Version: {Version}
                 Rows returned by a query, at most: {settings.MaxRows}, unless the view sets its own
                 Selected connection: {selected}
                 Exports: {exportsGoTo}
@@ -275,7 +288,7 @@ internal sealed partial class FacetsTools(FacetsSettings settings, ConnectionSto
         // passing it stays the user's gesture: no tool writes the file.
         return $"""
             Executable: {Environment.ProcessPath}
-            Version: {version}
+            Version: {Version}
             Connections: {connections}
             Rows returned by a query, at most: {settings.MaxRows} (FACETS_MAX_ROWS), unless the view sets its own
             Selected connection: {selected}
@@ -289,16 +302,39 @@ internal sealed partial class FacetsTools(FacetsSettings settings, ConnectionSto
             """.Replace("\r\n", "\n");
     }
 
-    // Behind a gateway, whoever asks learns whether links work, and the log keeps the rest for the
-    // administrator. On this machine they are the same person, who gets the address and what to look at.
+    /// <summary>
+    /// What server_info tells when the server is limited to one target: nothing of the machine it runs
+    /// on, since the person in the conversation may not be the one who installed it.
+    /// </summary>
+    [McpServerTool(Name = "server_info", ReadOnly = true, Idempotent = true)]
+    [Description("Tells which SQL Server database this facets server works on, its version, whether its login is an "
+               + "administrator, and whether exports are files or links and whether those links work. Call it when the "
+               + "user asks what this server is connected to, or why an export gives a file, a link or neither. It "
+               + "serves this database only: another one is another server to declare, by whoever installed this one.")]
+    public async Task<string> TargetInfo(CancellationToken cancellationToken) => $"""
+        Version: {Version}
+        Target: {_active!.Describe()}
+        Rights: {AdministratorWarning ?? "nothing shows that the login is an administrator."}
+        Rows returned by a query, at most: {settings.MaxRows}, unless the view sets its own
+        Exports: {await ExportsGoToAsync(cancellationToken)}
+        """.Replace("\r\n", "\n");
+
+    private static string Version => typeof(FacetsTools).Assembly
+        .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "unknown";
+
+    // Behind a gateway, or limited to one target, whoever asks learns whether links work, and the log keeps
+    // the rest for the administrator. Otherwise they are the same person, at this machine, who gets the
+    // address and what to look at.
     private async Task<string> ExportsGoToAsync(CancellationToken cancellationToken)
     {
         if (_published is not { } published || settings.Publication is not { } publication)
-            return $"files on this machine, in {(_active is { } current ? current.ExportPath : "a folder set by the connection, once one is selected")}. "
+            return settings.Target is not null
+                ? "files on the machine this server runs on; query_to_file gives their path"
+                : $"files on this machine, in {(_active is { } current ? current.ExportPath : "a folder set by the connection, once one is selected")}. "
                    + "They are given as links instead when FACETS_LISTEN_URL and FACETS_PUBLIC_URL are both set";
 
         var answered = await published.Server.IsAnsweredAsync(cancellationToken);
-        if (!publication.IsLocal)
+        if (!publication.IsLocal || settings.Target is not null)
             return $"given as links under {publication.PublicUrl}"
                    + (answered ? string.Empty : ". None can be given for now: the log of this server says why");
 
@@ -310,8 +346,11 @@ internal sealed partial class FacetsTools(FacetsSettings settings, ConnectionSto
             : $"None can be given for now: something else holds {listens}, and Get-NetTCPConnection -LocalPort {publication.ListenUrl.Port} tells which process");
     }
 
+    private const string DictionaryNote =
+        "What a view or a column means is in the dictionary: read it before asking, and ask the user when it does not say.";
+
     /// <summary>The connection the tools work against, and what every result says about it.</summary>
-    private sealed record ActiveConnection(ConnectionEntry Entry, string Database)
+    private sealed record ActiveConnection(ConnectionEntry Entry, string Database, bool Announces = true)
     {
         // Checked on first use rather than on selection, so that a connection chosen at startup never
         // holds the handshake on a round trip to the server.
@@ -322,7 +361,7 @@ internal sealed partial class FacetsTools(FacetsSettings settings, ConnectionSto
         // What holds for the whole connection, said once: how this server answers, and from what.
         private const string FirstNote =
             "This server answers from the views of the schema facets, aggregated as the request says, and reads no table. "
-            + "What a view or a column means is in the dictionary: read it before asking, and ask the user when it does not say.";
+            + DictionaryNote;
 
         public string ConnectionString => Entry.BuildConnectionString(Database);
 
@@ -349,7 +388,7 @@ internal sealed partial class FacetsTools(FacetsSettings settings, ConnectionSto
         public string Stamp(string body)
         {
             var heading = new StringBuilder($"[{Describe()}]");
-            if (Interlocked.Exchange(ref _announced, 1) == 0)
+            if (Announces && Interlocked.Exchange(ref _announced, 1) == 0)
             {
                 if (AdministratorWarning is { } warning)
                     heading.Append('\n').Append(warning);

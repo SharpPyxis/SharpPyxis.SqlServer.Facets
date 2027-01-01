@@ -283,7 +283,8 @@ a file before its time would break a link already given. `FACETS_PUBLISH_DAYS` a
 `FACETS_PUBLISH_MAX_GB` change the duration and the space.
 
 The files are in `%LOCALAPPDATA%\SharpPyxis.SqlServer.Facets\published\<port>`, under the Windows
-account that starts Facets. They are not encrypted. Facets deletes the files past their date when it
+account that starts Facets. An instance [limited to one connection](#limiting-the-mcp-server-to-one-connection)
+has a folder of its own, `<port>-<fingerprint>`, and its own space of 5 GB. The files are not encrypted. Facets deletes the files past their date when it
 starts, then every hour. While no instance runs, they stay on the disk.
 
 ### Several instances on one machine
@@ -293,11 +294,13 @@ conversation. Only one can listen on the port. It gives the files of all the oth
 to the same folder. When it stops, another one takes the port within ten seconds, or as soon as it is
 asked for an export. A link opened in the meantime gets no answer, and works again afterwards.
 
-This takes the same value for both variables in every instance. To keep the files of two instances apart,
-for example when a gateway serves two companies, give each its own port and its own public address.
+This takes the same value for both variables in every instance and, with `--connection`, the same
+connection. Instances limited to different connections never give the files of one another: give each its
+own port and its own public address. Do the same for two instances whose files must stay apart, for example
+when a gateway serves two companies.
 
-When the port is held by another program, or by an instance set to another public address, Facets starts
-all the same. All its tools answer except `query_to_file`, which refuses the export without running the
+When the port is held by another program, or by an instance that cannot share it, Facets starts all the
+same. All its tools answer except `query_to_file`, which refuses the export without running the
 query, since the link would lead nowhere. Facets says so on its error output, with the PowerShell
 command that finds the process: `Get-NetTCPConnection -LocalPort 5190`.
 
@@ -400,6 +403,28 @@ The first command records a connection in this file. The second one is the comma
 declares. The MCP server then offers every connection of this file, and you can go from one to another
 during a conversation.
 
+### Limiting the MCP server to one connection
+
+The option `--connection` limits the MCP server to a single connection, designated by its label:
+
+```text
+facets-mcp serve --connection "North sales"
+```
+
+Without this option, the agent works on the connection you ask for, and changes when you ask it to.
+This suits a workstation, where you work on several databases. With the option, the tool
+`use_connection` does not exist, and the agent is not told of the other connections. This suits an MCP
+server that several people reach through a gateway: one MCP server is declared for each database, and
+the gateway decides who reaches which.
+
+The connection must name its database. If it names an instance only, if the label is unknown, or if two
+connections share it, the MCP server refuses to start and writes the reason to its error output. The
+number shown by `configure list` also works, for a connection without a label.
+
+The option prevents a wrong target. What protects the other databases is the login: give each
+connection a login that has access to its database only. On a workstation, whoever can change the
+declaration can also remove the option.
+
 ### The client
 
 The client is the AI application that starts the MCP server. Each client declares its MCP servers in a
@@ -413,8 +438,8 @@ The declaration comes down to three pieces of information, the same for every cl
   tools of the server;
 - the command that starts the MCP server: the full path of the executable, for example
   `C:\Tools\Facets\facets-mcp.exe`;
-- the arguments of this command. They are optional: `serve --config`, followed by a path, gives a file
-  of connections other than the default one.
+- the arguments of this command. They are optional: after `serve`, `--config` gives a file of
+  connections other than the default one, and `--connection` limits the MCP server to one connection.
 
 The simplest way is to ask the agent of your client to write this declaration. Give it these three
 pieces of information, and ask it where its application declares local MCP servers. The agent usually
