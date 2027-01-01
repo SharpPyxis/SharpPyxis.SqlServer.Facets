@@ -387,6 +387,19 @@ writing their dictionary.
 The file cannot be decrypted from another Windows account, nor on another machine. If you move to a
 new machine, the connections have to be declared again.
 
+By default, the file is in the `%APPDATA%` folder of your account. The option `--config` gives another
+one, for example to keep the connections of each client apart. The same option goes to `configure` and
+to the MCP server, so that both work on the same file:
+
+```text
+facets-mcp configure add --config "C:\Clients\north.dat"
+facets-mcp serve --config "C:\Clients\north.dat"
+```
+
+The first command records a connection in this file. The second one is the command that the client
+declares. The MCP server then offers every connection of this file, and you can go from one to another
+during a conversation.
+
 ### The client
 
 The client is the AI application that starts the MCP server. Each client declares its MCP servers in a
@@ -400,9 +413,8 @@ The declaration comes down to three pieces of information, the same for every cl
   tools of the server;
 - the command that starts the MCP server: the full path of the executable, for example
   `C:\Tools\Facets\facets-mcp.exe`;
-- the environment variable `FACETS_CONFIG_PATH`, which tells where the file of connections is. It is
-  optional: without it, the file is in the `%APPDATA%` folder of your account, where `configure`
-  writes it by default.
+- the arguments of this command. They are optional: `serve --config`, followed by a path, gives a file
+  of connections other than the default one.
 
 The simplest way is to ask the agent of your client to write this declaration. Give it these three
 pieces of information, and ask it where its application declares local MCP servers. The agent usually
@@ -414,6 +426,9 @@ agent which version of the MCP server is running. To answer, the agent calls the
 which returns the path of the executable, its version and the selected connection. If the agent does
 not find this tool, the client has not loaded the MCP server.
 
+The MCP server refuses to start when it receives an argument it does not know, such as a misspelled
+option. It writes the reason to its error output, which most clients keep in a log.
+
 If you have declared several connections, none is chosen at startup. The agent then asks you which
 database to work on, and it only switches to another one when you ask it to.
 
@@ -422,7 +437,7 @@ Eight environment variables set up the MCP server, all optional. The last four o
 
 | Variable | Role |
 | --- | --- |
-| `FACETS_CONFIG_PATH` | Where the file of connections is. |
+| `FACETS_CONFIG_PATH` | Where the file of connections is. The option `--config` does the same, and comes first when both are given. |
 | `FACETS_MAX_ROWS` | The maximum number of rows in an answer, 200 by default, for a view that sets no cap of its own. The agent cannot change it. |
 | `CONNECTION_STRING` | A single connection, declared without the file. It serves where DPAPI does not exist, outside Windows. The password is then in plain text in the configuration of the client, and its files go to the default root. |
 | `FACETS_DESCRIPTION` | A label for that single connection, in plain words. |

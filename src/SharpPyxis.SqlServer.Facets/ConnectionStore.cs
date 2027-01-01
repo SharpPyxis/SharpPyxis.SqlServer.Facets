@@ -18,7 +18,7 @@ public sealed class ConnectionStore(string filePath)
 {
     private static readonly JsonSerializerOptions SerializerOptions = new() { WriteIndented = false };
 
-    /// <summary>Where the file lives unless <c>FACETS_CONFIG_PATH</c> says otherwise. Facets has its own: nothing is read from another product.</summary>
+    /// <summary>Where the file lives unless <c>--config</c> or <c>FACETS_CONFIG_PATH</c> says otherwise. Facets has its own: nothing is read from another product.</summary>
     public static string DefaultPath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
         "SharpPyxis.SqlServer.Facets",

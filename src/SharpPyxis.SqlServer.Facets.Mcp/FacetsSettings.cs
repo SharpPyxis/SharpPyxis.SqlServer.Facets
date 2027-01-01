@@ -4,7 +4,7 @@ using Microsoft.Data.SqlClient;
 namespace SharpPyxis.SqlServer.Facets.Mcp;
 
 /// <summary>
-/// What the server reads from its environment: how many rows a query may return, where its
+/// What the server is set up with: how many rows a query may return, where its
 /// connections are stored, and the single connection an environment variable may declare instead of
 /// that file.
 /// </summary>
@@ -19,13 +19,15 @@ internal sealed record FacetsSettings(int MaxRows, string ConfigPath, Connection
     /// <summary>
     /// Reads <c>FACETS_MAX_ROWS</c>, <c>FACETS_CONFIG_PATH</c>, <c>CONNECTION_STRING</c>,
     /// <c>FACETS_DESCRIPTION</c>, and <c>FACETS_LISTEN_URL</c> with <c>FACETS_PUBLIC_URL</c>, which
-    /// <c>FACETS_PUBLISH_DAYS</c> and <c>FACETS_PUBLISH_MAX_GB</c> complete, all optional. <c>CONNECTION_STRING</c> declares one connection without
-    /// the encrypted file, which is how the server runs where DPAPI does not.
+    /// <c>FACETS_PUBLISH_DAYS</c> and <c>FACETS_PUBLISH_MAX_GB</c> complete, all optional.
+    /// <c>CONNECTION_STRING</c> declares one connection without the encrypted file, which is how the
+    /// server runs where DPAPI does not. <paramref name="configPath"/>, given on the command line, comes
+    /// before <c>FACETS_CONFIG_PATH</c>.
     /// </summary>
-    public static FacetsSettings FromEnvironment()
+    public static FacetsSettings FromEnvironment(string? configPath = null)
     {
-        var configPath = Environment.GetEnvironmentVariable("FACETS_CONFIG_PATH") is { Length: > 0 } path
-            ? path
+        configPath ??= Environment.GetEnvironmentVariable("FACETS_CONFIG_PATH") is { Length: > 0 } path
+            ? Path.GetFullPath(path)
             : ConnectionStore.DefaultPath;
 
         return new FacetsSettings(ReadMaxRows(), configPath, ReadEnvironmentConnection())

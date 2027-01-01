@@ -170,7 +170,8 @@ internal sealed partial class FacetsTools(FacetsSettings settings, ConnectionSto
     {
         var connections = LoadConnections();
         if (connections.Count == 0)
-            return $"No connection is configured. Run 'facets-mcp configure add' first (file: {settings.ConfigPath}).";
+            return "No connection is configured. The user declares one from a console: "
+                 + $"facets-mcp {Configurator.Command("add", settings.ConfigPath)} (file: {settings.ConfigPath}).";
 
         if (id is null)
             return "Available connections:\n"
@@ -186,7 +187,7 @@ internal sealed partial class FacetsTools(FacetsSettings settings, ConnectionSto
         {
             if (database is { Length: > 0 } && !string.Equals(database, declared, StringComparison.OrdinalIgnoreCase))
                 return $"Connection {chosen.Id} works on the database {declared}, and only on it. To work on {database}, "
-                     + "the user declares a connection for it: facets-mcp configure add.";
+                     + $"the user declares a connection for it: facets-mcp {Configurator.Command("add", settings.ConfigPath)}";
 
             return Select(chosen, declared).Stamp("Selected.");
         }
@@ -281,7 +282,7 @@ internal sealed partial class FacetsTools(FacetsSettings settings, ConnectionSto
             Exports: {exportsGoTo}
 
             Connections are managed from a console, as "{Environment.ProcessPath}" followed by:
-            {Configurator.Commands}
+            {Configurator.Commands(settings.ConfigPath)}
 
             A connection added this way is usable at once through use_connection. The list shown in
             the tool descriptions is read when the client starts the server.
